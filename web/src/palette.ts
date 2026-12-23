@@ -1,0 +1,53 @@
+function rgbHex(rgb: number[]): string {
+  return '#' + rgb.map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('')
+}
+
+export function toHex(colors: number[]): string[] {
+  if (colors.length % 4 !== 0) throw new Error('每个颜色需要完整的 RGBA 分量')
+  return Array.from({ length: colors.length / 4 }, (_, i) => rgbHex(colors.slice(i * 4, i * 4 + 3)))
+}
+
+function normalizeHex(value: string, index: number): string {
+  const match = /^#?([0-9a-f]{6})$/i.exec(value)
+  if (!match) throw new Error('第 ' + (index + 1) + ' 个颜色格式有误，请使用 #RRGGBB 或 RRGGBB')
+  return '#' + match[1].toLowerCase()
+}
+
+export function parsePalette(text: string, count: number): string[] {
+  const colors = text.trim() ? text.trim().split(/\s*,\s*|\s+/) : []
+  if (colors.length !== count) throw new Error('需要 ' + count + ' 个颜色，当前有 ' + colors.length + ' 个')
+  return colors.map(normalizeHex)
+}
+
+export function toRGBA(hex: string[], original: number[]): number[] {
+  if (hex.length * 4 !== original.length) throw new Error('颜色数量与原始配色不一致')
+  // 文本和取色器只编辑 RGB，透明度沿用对应的原始色位。
+  const result = original.slice()
+  hex.forEach((value, i) => {
+    const color = normalizeHex(value, i)
+    for (let channel = 0; channel < 3; channel++) {
+      const offset = 1 + channel * 2
+      result[i * 4 + channel] = Number.parseInt(color.slice(offset, offset + 2), 16) / 255
+    }
+  })
+  return result
+}
+
+export function randomPalette(random: () => number = Math.random): string[] {
+  // Planet.gd 的余弦调色板，使用 NoAtmosphere.gd 的色相范围和饱和度 0.7。
+  const count = random() < 0.5 ? 3 : 4
+  const hue = 0.3 + random() * 0.3
+  const frequencies = [random(), random(), random()].map(x => (0.5 + x) * hue)
+  const phases = [random(), random(), random()]
+  const scale = 1 + random() * 2
+  const ground = [0, 1, 2].map(i => {
+    const shade = 1 - i / 3
+    return rgbHex(frequencies.map((frequency, channel) => {
+      const t = frequency * i / (count - 1) + phases[channel] * scale
+      const dark = (0.5 + 0.35 * Math.cos(6.28318 * t)) * shade
+      return dark + (1 - dark) * shade * 0.2
+    }))
+  })
+  // 陨石坑复用地表的后两色。
+  return [...ground, ground[1], ground[2]]
+}

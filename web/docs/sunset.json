@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "preset": "NoAtmosphere",
+  "seconds": 0,
+  "settings": {
+    "seed": 173,
+    "pixels": 100,
+    "speed": 1,
+    "rotation": 57,
+    "light": [
+      0.68,
+      0.34
+    ],
+    "dither": false,
+    "layers": {
+      "Ground": {
+        "visible": true,
+        "colors": [
+          "#ffd59c",
+          "#e47257",
+          "#673759"
+        ],
+        "params": {
+          "size": 8,
+          "OCTAVES": 4,
+          "dither_size": 2,
+          "light_border_1": 0.615,
+          "light_border_2": 0.729
+        }
+      },
+      "Craters": {
+        "visible": true,
+        "colors": [
+          "#b75644",
+          "#492d52"
+        ],
+        "params": {
+          "size": 5,
+          "light_border": 0.465
+        }
+      }
+    }
+  }
+}

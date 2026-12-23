@@ -1,64 +1,94 @@
+import layers from 'virtual:planet'
 import { createPlanet } from './planet'
+import { defaultsFor, createEditor } from './state'
+import { bindControls } from './controls'
+import { bindFiles } from './files'
+import { hideNotice } from './notice'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#planet')!
-const form = document.querySelector<HTMLFormElement>('#controls')!
-const input = (id: string) => document.querySelector<HTMLInputElement>('#' + id)!
-const seed = input('seed')
-const pixels = input('pixels')
-const speed = input('speed')
-const play = document.querySelector<HTMLButtonElement>('#play')!
-const status = document.querySelector<HTMLElement>('#status')!
+const button = (id: string) => document.getElementById(id) as HTMLButtonElement
+const play = button('play')
+const status = document.getElementById('status')!
 
 function start() {
-  const planet = createPlanet(canvas)
+  const defaults = defaultsFor(layers)
+  const editor = createEditor(defaults)
+  const planet = createPlanet(canvas, layers)
   const events = new AbortController()
   const { signal } = events
+  document.addEventListener('pointerdown', hideNotice, { signal })
+  document.addEventListener('keydown', hideNotice, { signal })
   let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches
-  let seconds = 0
   let last = 0
   let frame = 0
-  let [lightX, lightY] = planet.initialLight
+  let lost = false
+  let empty = false
 
-  // 暂停和后台标签页不调度帧，恢复播放时不补算暂停的时间。
   function tick(now: number) {
     if (now - last >= 1000 / 30 - 1) {
-      seconds += (now - last) / 1000 * speed.valueAsNumber
-      planet.draw(seconds)
+      editor.advance((now - last) / 1000)
+      planet.draw(editor.seconds)
       last = now
     }
     frame = requestAnimationFrame(tick)
   }
 
-  function updatePlayback() {
+  function playback(active: boolean) {
+    playing = active
     cancelAnimationFrame(frame)
-    if (playing && !document.hidden) {
+    const running = playing && !lost && !empty
+    if (running && !document.hidden) {
       last = performance.now()
       frame = requestAnimationFrame(tick)
     }
-    status.textContent = playing ? '实时预览' : '已暂停'
-    status.parentElement!.classList.toggle('paused', !playing)
-    play.querySelector('span')!.textContent = playing ? '暂停' : '播放'
-    play.querySelector('path')!.setAttribute('d', playing ? 'M8 5v14m8-14v14' : 'M6 4v16l13-8z')
+    status.textContent = lost ? '正在恢复画面' : running ? '实时预览' : '已暂停'
+    status.parentElement!.classList.toggle('paused', !running)
+    play.disabled = empty || lost
+    play.querySelector('span')!.textContent = running ? '暂停' : '播放'
+    play.querySelector('path')!.setAttribute('d', running ? 'M8 5v14m8-14v14' : 'M6 4v16l13-8z')
+    button('save').disabled = lost || empty
   }
 
-  function configure() {
-    const size = pixels.valueAsNumber
-    document.querySelector('#resolution')!.textContent = size + ' px'
-    document.querySelector('#rate')!.textContent = speed.valueAsNumber.toFixed(1) + '×'
-    for (const slider of [pixels, speed]) {
-      const fraction = (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))
-      slider.style.setProperty('--progress', fraction * 100 + '%')
+  const syncControls = bindControls(editor, defaults, refresh, signal)
+  bindFiles(editor, defaults, refresh, () => playback(false), signal)
+
+  function refresh() {
+    syncControls()
+    button('undo').disabled = !editor.canUndo
+    button('redo').disabled = !editor.canRedo
+    const hidden = !Object.values(editor.settings.layers).some(layer => layer.visible)
+    if (hidden !== empty) {
+      empty = hidden
+      document.getElementById('empty')!.hidden = !empty
+      playback(playing)
     }
-    if (!seed.validity.valid) return
-    planet.configure(seed.valueAsNumber, size, input('dither').checked, input('craters').checked)
-    planet.draw(seconds)
+    if (lost) return
+    planet.configure(editor.settings)
+    planet.draw(editor.seconds)
   }
 
+  function change(action: () => void) {
+    action()
+    refresh()
+  }
+  button('undo').addEventListener('click', () => change(editor.undo), { signal })
+  button('redo').addEventListener('click', () => change(editor.redo), { signal })
+  button('reset-settings').addEventListener('click', () => change(editor.reset), { signal })
+  document.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return
+    if (event.target instanceof HTMLInputElement && ['text', 'number'].includes(event.target.type)) return
+    const key = event.key.toLowerCase()
+    if (key !== 'z' && key !== 'y') return
+    event.preventDefault()
+    change(key === 'y' || event.shiftKey ? editor.redo : editor.undo)
+  }, { signal })
+
+  const percent = (n: number) => Math.round(Math.max(0, Math.min(n, 1)) * 100) / 100
   function setLight(x: number, y: number) {
-    lightX = Math.max(0, Math.min(x, 1))
-    lightY = Math.max(0, Math.min(y, 1))
-    planet.light(lightX, lightY)
-    planet.draw(seconds)
+    const [a, b] = [percent(x), percent(y)]
+    if (a === editor.settings.light[0] && b === editor.settings.light[1]) return
+    editor.edit(state => { state.light = [a, b] }, 'light')
+    refresh()
   }
 
   function drag(event: PointerEvent) {
@@ -72,42 +102,36 @@ function start() {
     drag(event)
   }, { signal })
   canvas.addEventListener('pointermove', drag, { signal })
+  canvas.addEventListener('lostpointercapture', editor.endEdit, { signal })
   canvas.addEventListener('keydown', event => {
     const arrows: Record<string, number[]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
     }
-    if (!arrows[event.key]) return
+    if (!Object.hasOwn(arrows, event.key)) return
     event.preventDefault()
     const [dx, dy] = arrows[event.key]
-    setLight(lightX + dx * 0.04, lightY + dy * 0.04)
+    const [x, y] = editor.settings.light
+    setLight(x + dx * 0.01, y + dy * 0.01)
+  }, { signal })
+  canvas.addEventListener('keyup', editor.endEdit, { signal })
+  play.addEventListener('click', () => playback(!playing), { signal })
+  document.addEventListener('visibilitychange', () => playback(playing), { signal })
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault()
+    lost = true
+    playback(playing)
+  }, { signal })
+  canvas.addEventListener('webglcontextrestored', () => {
+    lost = false
+    refresh()
+    playback(playing)
   }, { signal })
 
-  form.addEventListener('input', configure, { signal })
-  form.addEventListener('submit', event => event.preventDefault(), { signal })
-  document.querySelector('#reset-settings')!.addEventListener('click', () => {
-    form.reset()
-    seconds = 0
-    ;[lightX, lightY] = planet.initialLight
-    planet.light(lightX, lightY)
-    configure()
-  }, { signal })
-  document.querySelector('#random')!.addEventListener('click', () => {
-    seed.valueAsNumber = Math.floor(Math.random() * 999) + 1
-    configure()
-  }, { signal })
-  play.addEventListener('click', () => {
-    playing = !playing
-    updatePlayback()
-  }, { signal })
-  document.addEventListener('visibilitychange', updatePlayback, { signal })
-  canvas.addEventListener('webglcontextrestored', configure, { signal })
-
-  document.querySelector('#save')!.addEventListener('click', () => {
-    if (!form.reportValidity()) return
+  button('save').addEventListener('click', () => {
     // 同步重绘当前帧即可读回，避免为截图始终保留 WebGL 绘图缓冲区。
-    planet.draw(seconds)
+    planet.draw(editor.seconds)
     const link = document.createElement('a')
-    link.download = 'planet-' + seed.value + '.png'
+    link.download = 'planet-' + editor.settings.seed + '.png'
     link.href = canvas.toDataURL('image/png')
     link.click()
   }, { signal })
@@ -121,8 +145,8 @@ function start() {
     if (!event.persisted) dispose()
   }, { signal })
   import.meta.hot?.dispose(dispose)
-  configure()
-  updatePlayback()
+  refresh()
+  playback(playing)
 }
 
 try {
@@ -132,5 +156,5 @@ try {
   status.textContent = '渲染不可用'
   canvas.hidden = play.hidden = true
   document.querySelector<HTMLElement>('.error')!.hidden = false
-  for (const field of form.querySelectorAll('button, input')) field.setAttribute('disabled', '')
+  for (const field of document.querySelectorAll('button, input')) field.setAttribute('disabled', '')
 }

@@ -1,12 +1,12 @@
 import {
   GLSL3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer,
 } from 'three'
-import layers from 'virtual:planet'
+import type { Layer } from '../build/godot'
+import { cycleSeconds, type Settings } from './state'
+import { toRGBA } from './palette'
 
-// 画布直接使用素材分辨率，展示尺寸和屏幕 DPR 都不增加片元数量。
-export function createPlanet(canvas: HTMLCanvasElement) {
-  const initialLight = layers[0].params.light_origin
-  if (!Array.isArray(initialLight) || initialLight.length !== 2) throw new Error('缺少光照位置')
+// 只在加载场景时创建 GPU 资源。画布直接使用素材分辨率，与预览尺寸和 DPR 无关。
+export function createPlanet(canvas: HTMLCanvasElement, layers: Layer[]) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false })
   const scene = new Scene()
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2)
@@ -32,27 +32,36 @@ export function createPlanet(canvas: HTMLCanvasElement) {
     mesh.name = name
     mesh.renderOrder = index
     scene.add(mesh)
-    // 对应 Planet.gd 的 get_multiplier 和 NoAtmosphere.gd 的 update_time。
-    const rate = Math.round(Number(params.size)) * 2 / Number(params.time_speed) * 0.02
-    return { mesh, uniforms, rate }
+    return { mesh, uniforms, params, rate: 0, colors: [] as string[] }
   })
 
-  function configure(seed: number, pixels: number, dither: boolean, craters: boolean) {
+  function configure(settings: Settings) {
+    const { pixels, seed, light, rotation, dither } = settings
     if (canvas.width !== pixels || canvas.height !== pixels) renderer.setSize(pixels, pixels, false)
-    for (const { mesh, uniforms } of parts) {
-      uniforms.seed.value = (seed % 1000) / 100
-      uniforms.pixels.value = pixels
+    for (const part of parts) {
+      const { mesh, uniforms, params } = part
+      const layer = settings.layers[mesh.name]
+      mesh.visible = layer.visible
+      if (uniforms.seed) uniforms.seed.value = (seed % 1000) / 100
+      if (uniforms.pixels) uniforms.pixels.value = pixels
+      if (uniforms.light_origin) uniforms.light_origin.value = light
+      if (uniforms.rotation) uniforms.rotation.value = rotation * Math.PI / 180
       if (uniforms.should_dither) uniforms.should_dither.value = dither
-      if (mesh.name === 'Craters') mesh.visible = craters
+      for (const [key, value] of Object.entries(layer.params)) uniforms[key].value = value
+      if (Array.isArray(params.colors) && layer.colors.some((color, i) => color !== part.colors[i])) {
+        uniforms.colors.value = toRGBA(layer.colors, params.colors)
+        part.colors = layer.colors
+      }
+      // 对应 Planet.gd 的 get_multiplier 和 NoAtmosphere.gd 的 update_time。
+      const speed = Number(params.time_speed)
+      part.rate = speed ? Math.round(Number(uniforms.size?.value ?? 1)) * 2 / speed * 0.02 : 0
     }
   }
 
-  function light(x: number, y: number) {
-    for (const { uniforms } of parts) uniforms.light_origin.value = [x, y]
-  }
-
   function draw(seconds: number) {
-    for (const part of parts) part.uniforms.time.value = seconds * part.rate
+    for (const part of parts) {
+      if (part.uniforms.time) part.uniforms.time.value = (seconds % cycleSeconds) * part.rate
+    }
     renderer.render(scene, camera)
   }
 
@@ -62,5 +71,5 @@ export function createPlanet(canvas: HTMLCanvasElement) {
     renderer.dispose()
   }
 
-  return { initialLight, configure, light, draw, dispose }
+  return { configure, draw, dispose }
 }
