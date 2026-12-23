@@ -2,6 +2,8 @@
 
 本仓库基于 [Deep-Fold 的 Godot 原版](https://github.com/Deep-Fold/PixelPlanets/tree/8ec6ee305527946ae415f4e7875587c974add273)。根目录保留完整 Godot 工程，`web/` 用 **无大气层行星** 验证 Three.js 像素编辑器。两端共用一份场景和着色器源码。
 
+**接手开发请先读 [AGENTS.md](AGENTS.md)**，了解已完成的操作、代码入口、验证方法和下一颗行星「暮潮星」的设计提案。
+
 ![无大气层行星在 Chrome 中的实际预览](web/docs/preview.png)
 
 ## 运行网页实验
@@ -53,7 +55,7 @@ npm run test:browser
 
 [场景转换](web/build/godot.ts) 在构建时读取 [NoAtmosphere.tscn](Planets/NoAtmosphere/NoAtmosphere.tscn) 引用的地表与陨石坑 Shader，生成 GLSL 和材质参数。[编辑器状态](web/src/state.ts) 统一管理参数及历史记录，[面板](web/src/controls.ts) 按图层生成控件，[渲染器](web/src/planet.ts) 将状态同步到已有材质。[配色](web/src/palette.ts)和[配方校验](web/src/recipe.ts)可单独测试。浏览器运行依赖只有 Three.js。
 
-详见 [优化计划与验收方法](ROADMAP.zh-CN.md) 和 [更新记录](CHANGELOG.zh-CN.md)。
+详见 [开发计划与验收方法](ROADMAP.zh-CN.md) 和 [更新记录](CHANGELOG.zh-CN.md)。
 
 ## 来源与许可
 
