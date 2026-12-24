@@ -5,10 +5,11 @@ import { compileScene } from '../build/godot.ts'
 import { parsePalette, toRGBFloats } from '../src/palette.ts'
 import { composeFragmentShader } from '../src/presets/glsl/compose.ts'
 import { createNoAtmosphereSchema } from '../src/presets/no-atmosphere.ts'
-import { randomTwilightPalette, twilightOceanSchema } from '../src/presets/twilight-ocean.ts'
+import { createTwilightOceanPreset, randomTwilightPalette, twilightOceanSchema } from '../src/presets/twilight-ocean.ts'
 import {
   defaultsFromSchema,
   formatHexGuide,
+  previewModeFor,
   validateMultiPass,
 } from '../src/presets/types.ts'
 import { decodePresetRecipe, encodeRecipe } from '../src/recipe.ts'
@@ -19,15 +20,20 @@ const noAtmosphereScene = compileScene(read('Planets/NoAtmosphere/NoAtmosphere.t
 const noAtmosphereSchema = createNoAtmosphereSchema(noAtmosphereScene)
 const celestialLib = read('web/src/presets/glsl/celestial.glsl')
 const twilightFieldLib = read('web/src/presets/glsl/twilight-field.glsl')
+const twilightCloudsLib = read('web/src/presets/glsl/twilight-clouds.glsl')
 const twilightCompositeLib = read('web/src/presets/glsl/twilight-composite.glsl')
+const twilight = createTwilightOceanPreset(twilightFieldLib, twilightCloudsLib, twilightCompositeLib, celestialLib)
 
-test('GLSL 3 天体公共库与暮潮星双阶段着色器可干净展开，无旧版 Godot 语法或 sin 浮点哈希', () => {
-  for (const raw of [twilightFieldLib, twilightCompositeLib]) {
-    const composed = composeFragmentShader(raw, celestialLib)
+test('GLSL 3 天体公共库与暮潮星三阶段着色器干净展开，smoothstep 常量边界严格递增', () => {
+  assert.ok(twilight.pipeline.kind === 'multipass')
+  for (const { fragmentShader: composed } of twilight.pipeline.passes) {
     assert.match(composed, /^in vec2 vUv;\nout vec4 fragColor;\n/)
     assert.doesNotMatch(composed, /#include <celestial>/)
     assert.doesNotMatch(composed, /\b(shader_type|render_mode|hint_range|source_color)\b/)
     assert.doesNotMatch(composed, /12\.9898|78\.233/)
+    for (const [, lower, upper] of composed.matchAll(/smoothstep\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,/g)) {
+      assert.ok(Number(lower) < Number(upper), 'smoothstep 的边界顺序错误')
+    }
     assert.equal(composeFragmentShader(composed, celestialLib), composed)
   }
   const full = composeFragmentShader(twilightCompositeLib, celestialLib)
@@ -47,6 +53,55 @@ test('GLSL 3 天体公共库与暮潮星双阶段着色器可干净展开，无�
   ]) {
     assert.ok(full.includes(symbol), '应包含核心函数 ' + symbol)
   }
+})
+
+test('聚落依赖地表，云量、风速和大气强度决定预览是否为空或需要播放', () => {
+  const state = defaultsFromSchema(twilight)
+  const mode = () => previewModeFor(twilight, state)
+  const { Surface, Settlements, Clouds, Atmosphere } = state.layers
+  assert.equal(mode(), 'animated')
+  Clouds.params.wind_speed = 0
+  assert.equal(mode(), 'static')
+  Clouds.params.wind_speed = 0.85
+  Clouds.params.cloud_cover = 0
+  assert.equal(mode(), 'static')
+  Surface.visible = false
+  assert.equal(mode(), 'static')
+  Atmosphere.params.atmo_strength = 0
+  assert.equal(mode(), 'empty')
+  assert.ok(Settlements.visible)
+  Clouds.params.cloud_cover = 0.4
+  assert.equal(mode(), 'animated')
+  Clouds.visible = false
+  assert.equal(mode(), 'empty')
+  Surface.visible = true
+  assert.equal(mode(), 'static')
+  const legacy = defaultsFromSchema(noAtmosphereSchema)
+  assert.equal(previewModeFor(noAtmosphereSchema, legacy), 'animated')
+  for (const layer of Object.values(legacy.layers)) layer.visible = false
+  assert.equal(previewModeFor(noAtmosphereSchema, legacy), 'empty')
+})
+
+test('地形缓存只随种子、分辨率、角度与陆块尺度失效，天气独立更新', () => {
+  assert.ok(twilight.pipeline.kind === 'multipass')
+  const [terrain, weather, composite] = twilight.pipeline.passes
+  const base = defaultsFromSchema(twilight)
+  const key = terrain.cacheKey!
+  assert.equal(weather.cacheKey, undefined)
+  assert.equal(composite.cacheKey, undefined)
+  for (const name of ['pixels', 'seed', 'rotation'] as const) {
+    assert.notEqual(key({ ...base, [name]: base[name] + 1 }), key(base))
+  }
+  const updated = structuredClone(base)
+  updated.light = [0.5, 0.5]
+  updated.layers.Surface.params.sea_level = 0.62
+  updated.layers.Clouds.params.wind_speed = 0.85
+  updated.layers.Surface.colors[0] = '#ffffff'
+  assert.equal(key(updated), key(base))
+  updated.layers.Surface.params.land_scale = 3.4
+  assert.notEqual(key(updated), key(base))
+  assert.doesNotMatch(terrain.fragmentShader, /\bu_phase\b|\bu_wind_speed\b/)
+  assert.doesNotMatch(weather.fragmentShader, /\bu_land_scale\b/)
 })
 
 test('多通道离屏管线在挂载前严格校验拓扑与采样器名称', () => {
@@ -108,6 +163,8 @@ test('双星会话管理器隔离无大气层行星与暮潮星的周期、编�
   sessions.editor.advance(55) // 50 秒循环 -> 5 秒
   assert.equal(sessions.editor.seconds, 5)
   assert.equal(sessions.editor.canUndo, true)
+  assert.equal(sessions.getSession('TwilightOcean').editor.settings.pixels, 160)
+  assert.equal(sessions.active.id, 'NoAtmosphere', '预览候选会话不能提前切星')
 
   assert.equal(sessions.select('TwilightOcean'), true)
   assert.equal(sessions.select('TwilightOcean'), false)

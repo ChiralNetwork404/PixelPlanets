@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { importRecipe } from './browser-helpers.mjs'
 
 export async function testEditor(page, savePNG, original, compare) {
   const click = selector => page.locator(selector).click()
@@ -9,12 +10,6 @@ export async function testEditor(page, savePNG, original, compare) {
     await click(selector)
     return readFile(await (await file).path(), 'utf8')
   }
-  async function loadRecipe(text) {
-    await field('#recipe-file').setInputFiles({
-      name: 'recipe.json', mimeType: 'application/json', buffer: Buffer.from(text),
-    })
-  }
-
   await click('#tab-layers')
   for (const id of ['#ground', '#craters']) {
     await field(id).uncheck()
@@ -72,11 +67,10 @@ export async function testEditor(page, savePNG, original, compare) {
   assert.deepEqual(recipe.settings.layers.Ground.colors, colors.slice(0, 3))
   await click('#reset-settings')
   assert.ok(await savePNG() === original)
-  await loadRecipe(json)
-  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('已恢复配方'))
+  await importRecipe(page, json)
   assert.equal(await field('#status').textContent(), '已暂停')
   assert.ok(await savePNG() === edited, '恢复后应还原保存的画面')
-  await loadRecipe('{"version": 0}')
+  await importRecipe(page, '{"version": 0}', /字段不匹配/)
   await page.waitForSelector('#notice.failure')
   assert.ok(await savePNG() === edited, '导入失败时应保留设置')
   await page.keyboard.press('Control+z')
@@ -86,15 +80,14 @@ export async function testEditor(page, savePNG, original, compare) {
 
   await click('#play')
   await page.waitForFunction(() => document.querySelector('#status').textContent === '实时预览')
-  await loadRecipe(JSON.stringify({ ...recipe, seconds: 4.5 }))
+  await importRecipe(page, JSON.stringify({ ...recipe, seconds: 4.5 }))
   await page.waitForFunction(() => document.querySelector('#status').textContent === '已暂停')
   const still = await savePNG()
   assert.ok(still !== edited, '时间参数应影响渲染')
   const again = await download('#save-recipe')
   assert.equal(JSON.parse(again).seconds, 4.5)
   await click('#reset-settings')
-  await loadRecipe(again)
-  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('已恢复配方'))
+  await importRecipe(page, again)
   assert.ok(await savePNG() === still, '恢复非零时刻也应还原帧')
 
   await click('#reset-settings')

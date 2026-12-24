@@ -15,6 +15,8 @@ export type ParamControl = NumericRange & {
 export type LayerSchema = {
   id: string
   label: string
+  /** 仅在指定图层打开时生效，保留用户原本的开关偏好。 */
+  requires?: string
   /** 每个色位的语义说明（如“深海”、“向光亮面”），用于配色面板展示与无障碍提示 */
   colorLabels?: string[]
   /** 默认可见性，省略时为 true */
@@ -24,6 +26,8 @@ export type LayerSchema = {
   /** 该逻辑图层开放的可编辑参数及默认值 */
   params: Record<string, ParamControl & { default: number }>
 }
+
+export type PreviewMode = 'empty' | 'static' | 'animated'
 
 export type PresetSchema = {
   id: string
@@ -41,12 +45,19 @@ export type PresetSchema = {
     dither: boolean
   }
   layers: readonly LayerSchema[]
+  /** 可根据图层依赖、强度与动画参数判断有没有可绘制、可播放的内容。 */
+  previewMode?: (settings: Settings) => PreviewMode
   /** HEX 批量导入弹窗中的顺序引导文案 */
   hexGuide?: string
   /** 按预设特性生成新随机种子（例如旧星规避 mod 1000 碰撞，新星覆盖完整 32 位空间） */
   nextSeed?: (currentSeed: number, random?: () => number) => number
   /** 按预设美术规律生成随机调色板（长度须等于所有图层色位之和） */
   randomPalette: (random?: () => number) => string[]
+}
+
+export function previewModeFor(preset: PresetSchema, settings: Settings): PreviewMode {
+  if (preset.previewMode) return preset.previewMode(settings)
+  return Object.values(settings.layers).some(layer => layer.visible) ? 'animated' : 'empty'
 }
 
 export type TimeFrame = {
@@ -75,6 +86,8 @@ export type RenderPassSpec = {
   updateTime?: (uniforms: UniformBag, time: TimeFrame, settings: Settings) => void
   /** 可选：根据当前设置动态旁路某离屏 Pass（旁路时离屏缓冲自动清空为全透明 0） */
   enabled?: (settings: Settings) => boolean
+  /** 仅用于与时间无关的离屏 Pass。键须覆盖影响输出的全部输入。 */
+  cacheKey?: (settings: Settings) => string
 }
 
 export type LayerStackPipeline = {
@@ -119,6 +132,9 @@ export function defaultsFromSchema(schema: PresetSchema): Settings {
   const layers: Settings['layers'] = {}
   for (const layer of schema.layers) {
     if (seen.has(layer.id)) throw new Error('预设中存在重复的图层名 ' + layer.id)
+    if (layer.requires && (layer.requires === layer.id || !schema.layers.some(item => item.id === layer.requires))) {
+      throw new Error('无效的图层依赖 ' + layer.requires)
+    }
     seen.add(layer.id)
     if (layer.colorLabels && layer.colorLabels.length !== layer.defaultColors.length) {
       throw new Error(`图层 ${layer.id} 的色位标签数量与默认颜色数量不一致`)

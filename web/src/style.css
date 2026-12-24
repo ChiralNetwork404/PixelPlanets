@@ -208,6 +208,8 @@ input[type=range]::-moz-range-thumb { background: #d2c5ff; border: none; border-
 #layers { align-content: start; gap: 14px }
 .layer { position: relative; padding: 0 0 14px; border-bottom: 1px solid var(--line) }
 .layer > input { position: absolute; top: 1px; right: 0 }
+.layer > input:disabled { opacity: .45; cursor: not-allowed }
+.layer-hint { position: absolute; top: 2px; right: 50px; font-size: 12px; color: var(--muted); pointer-events: none }
 legend { font-weight: 600 }
 .layer:last-child { border: 0 }
 summary { font-size: 14px; color: #e0e3f3; font-weight: 600; cursor: pointer; line-height: 24px; margin-right: 52px }

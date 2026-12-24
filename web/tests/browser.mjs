@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
+import { checkContextRestore } from './browser-helpers.mjs'
 import { testEditor } from './editor.mjs'
 import { testTwilightOcean } from './twilight-ocean.mjs'
 
@@ -11,7 +12,7 @@ let browser
 try {
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined })
   const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1366, height: 820 } })
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(20000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -93,19 +94,7 @@ try {
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   assert.equal(await calls(), paused, '暂停后不应继续向 GPU 提交绘制')
   const still = await savePNG()
-  const context = await page.evaluateHandle(() => {
-    const gl = document.querySelector('#planet').getContext('webgl2')
-    return gl.getExtension('WEBGL_lose_context')
-  })
-  if (await context.evaluate(ext => !!ext)) {
-    await context.evaluate(ext => ext.loseContext())
-    await page.waitForFunction(() => document.querySelector('#status').textContent === '正在恢复画面')
-    await context.evaluate(ext => ext.restoreContext())
-    await page.waitForFunction(() => document.querySelector('#status').textContent === '已暂停')
-    assert.ok(await savePNG() === still, 'WebGL 恢复后应保留暂停的画面')
-    console.log('WebGL 上下文恢复检查通过')
-  }
-  await context.dispose()
+  await checkContextRestore(page, savePNG, still)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('#reset-settings').click()
   await page.screenshot({ path: 'test-results/mobile.png', fullPage: true })

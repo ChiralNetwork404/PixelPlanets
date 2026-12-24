@@ -144,14 +144,20 @@ export function createSessionManager<T extends PresetSchema>(presets: readonly T
   let current = initialId ? entries.get(initialId) : entries.get(presets[0].id)
   if (!current) throw new Error('找不到初始预设 ' + initialId)
 
+  function getSession(id: string) {
+    const entry = entries.get(id)
+    if (!entry) throw new Error('未知的天体预设 ' + id)
+    return entry
+  }
+
   return {
     presets,
+    getSession,
     get active(): T { return current!.preset },
     get defaults(): Settings { return current!.defaults },
     get editor(): Editor { return current!.editor },
     select(id: string): boolean {
-      const next = entries.get(id)
-      if (!next) throw new Error('未知的天体预设 ' + id)
+      const next = getSession(id)
       current!.editor.endEdit()
       if (next === current) return false
       current = next

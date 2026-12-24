@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
+import { changedPixels, checkContextRestore, importRecipe } from './browser-helpers.mjs'
 
 /**
  * 暮潮星 (TwilightOcean) 全链路浏览器与 WebGL 2 视觉验收测试：
  * - 阶段 1：海陆、晨昏线与潮位联动夜灯（涨潮淹没港湾时暖灯熄灭，退潮原位恢复；关灯不影响日侧海岸）；
  * - 阶段 2：气旋云墙、偏移云影、显隐联动、60 秒循环边界零跳帧、静态地形零漂移及 12/100/160/256 px 透明轮廓；
- * - 阶段 3：10 色语义调色板、HEX 往返、跨星配方自动切换（sunset.json <-> twilight-ocean.json）、独立撤销栈及 10 次往返切星 GPU 零泄漏。
+ * - 阶段 3：10 色语义调色板、HEX 往返、跨星配方自动切换（sunset.json <-> twilight-ocean.json）、独立撤销栈及 10 次往返切星 GPU 资源计数稳定。
  */
 export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, errors) {
   const click = selector => page.locator(selector).click()
@@ -108,19 +109,74 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
     'true',
   )
 
+  const exampleTwilightText = await readFile(new URL('../docs/twilight-ocean.json', import.meta.url), 'utf8')
+  // 模拟真实的 GLSL 编译失败，覆盖按钮切换和跨星导入两条入口。
+  const oldStats = await page.evaluate(() => window.pixelPlanets.stats())
+  await field('#seed').fill('984')
+  await field('#seed').blur()
+  const beforeFailure = await savePNG()
+  const original = await page.evaluateHandle(() => {
+    const gl = document.querySelector('#planet').getContext('webgl2')
+    const source = gl.shaderSource
+    gl.shaderSource = function (shader, text) {
+      if (text.includes('uniform float u_atmo_strength;')) text += '\ninvalid test shader;'
+      return source.call(this, shader, text)
+    }
+    return source
+  })
+  try {
+    await click('[data-preset="TwilightOcean"]')
+    assert.match(await field('#notice').textContent(), /着色器编译失败/)
+    await importRecipe(page, exampleTwilightText, /着色器编译失败/)
+    assert.equal(await field('#planet-name').textContent(), '无大气层行星')
+    assert.equal(await field('#seed').inputValue(), '984')
+    assert.equal(await page.evaluate(() => window.pixelPlanets.activePresetId), 'NoAtmosphere')
+    assert.deepEqual(await page.evaluate(() => window.pixelPlanets.stats()), oldStats)
+    assert.ok(await savePNG() === beforeFailure, '失败后应保留旧画面和尺寸')
+    await click('#undo')
+    assert.ok(await savePNG() === originalNoAtmospherePNG, '失败不应占用旧星历史')
+  } finally {
+    await page.evaluate(source => { document.querySelector('#planet').getContext('webgl2').shaderSource = source }, original)
+    await original.dispose()
+  }
+
   // 切换到暮潮星
   await click('#preset-switcher button[data-preset="TwilightOcean"]')
   assert.equal(await field('#planet-name').textContent(), '暮潮星')
   assert.equal(await page.title(), 'PixelPlanets · 暮潮星')
   assert.equal(await field('#planet').evaluate(el => el.width), 160)
+  assert.ok(await field('#undo').isDisabled(), '失败的跨星配方不能写入目标星的历史')
   assert.deepEqual(errors, [])
 
   const twilightDefault = await savePNG()
   await compareReference(twilightDefault, 'twilight-ocean.png')
+  await checkContextRestore(page, savePNG, twilightDefault)
   await page.screenshot({ path: 'test-results/twilight-desktop.png', fullPage: true })
 
-  // --- 阶段 1：海岸与潮位联动夜灯 ---
+  // 一次帧推进只应更新气象和合成两个 Pass，静态地形沿用缓存。
+  const frameDraws = await page.evaluate(async () => {
+    const start = window.draws
+    const play = document.querySelector('#play')
+    play.click()
+    for (let i = 0; i < 30 && window.draws === start; i++) {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }
+    return window.draws - start
+  })
+  assert.equal(frameDraws, 2)
   await click('#tab-layers')
+  await field('#clouds').uncheck()
+  const stopped = await page.evaluate(() => window.draws)
+  await page.waitForTimeout(160)
+  assert.equal(await page.evaluate(() => window.draws), stopped, '关闭云层必须停止持续绘制')
+  assert.equal(await field('#status').textContent(), '静态预览')
+  assert.ok(await field('#play').isDisabled())
+  await field('#clouds').check()
+  await page.waitForFunction(n => window.draws > n + 2, stopped)
+  await click('#play')
+  await click('#reset-settings')
+
+  // --- 阶段 1：海岸与潮位联动夜灯 ---
   await field('#clouds').uncheck()
   const cloudlessDefault = await savePNG()
   assert.notEqual(cloudlessDefault, twilightDefault, '关闭云层应移除云墙与云影')
@@ -165,31 +221,69 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
     await click('#save-recipe')
     return readFile(await (await dl).path(), 'utf8')
   }
-  async function loadRecipeText(text) {
-    await field('#recipe-file').setInputFiles({
-      name: 'recipe.json', mimeType: 'application/json', buffer: Buffer.from(text),
-    })
-  }
 
   const baseRecipe = JSON.parse(await downloadRecipe())
   assert.equal(baseRecipe.preset, 'TwilightOcean')
 
+  const modified = async change => {
+    const recipe = structuredClone(baseRecipe)
+    change(recipe.settings, recipe.settings.layers)
+    await importRecipe(page, JSON.stringify(recipe))
+  }
+  for (const key of ['wind_speed', 'cloud_cover']) {
+    await modified((_, { Clouds }) => { Clouds.params[key] = 0 })
+    assert.ok(await field('#play').isDisabled())
+    assert.ok(await field('#save').isEnabled())
+  }
+  for (const [name, param] of [['Clouds', 'cloud_cover'], ['Atmosphere', 'atmo_strength']]) {
+    await modified((_, layers) => {
+      for (const [id, layer] of Object.entries(layers)) layer.visible = id === name
+      layers[name].params[param] = 0
+    })
+    assert.ok(await field('#empty').isVisible())
+    assert.ok(await field('#save').isDisabled())
+  }
+  // 大气开着但强度不足以达到薄雾的最低可见阈值，保存时必须再检查像素。
+  await modified((_, { Surface, Clouds, Atmosphere }) => {
+    Surface.visible = Clouds.visible = false
+    Atmosphere.params.atmo_strength = 0.01
+  })
+  await click('#save')
+  assert.match(await field('#notice').textContent(), /完全透明/)
+  await modified((_, { Atmosphere }) => { Atmosphere.visible = false })
+  const atmosphereOff = await savePNG()
+  await modified((_, { Atmosphere }) => {
+    Atmosphere.params.atmo_strength = 0
+    Atmosphere.colors[1] = '#ff00ff'
+  })
+  assert.ok(await savePNG() === atmosphereOff, '大气强度为零时应和关闭大气一致')
+  await modified(settings => { settings.light = [0.4999, 0.5] })
+  const left = await savePNG()
+  await modified(settings => { settings.light = [0.5001, 0.5] })
+  const centerDiff = await changedPixels(page, left, await savePNG())
+  assert.ok(centerDiff < 256, '光照穿过球心时云影和球缘不得突然换边')
+  console.log('切星失败回退、地形缓存、静态停绘、零强度与中心光照通过，中心差异像素', centerDiff)
+
   // 有云时：t=15s 云带移动画面改变；t=60s (完整一周期) 与 t=0s 逐字节完全一致（零跳变）
-  await loadRecipeText(JSON.stringify({ ...baseRecipe, seconds: 15 }))
-  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('已恢复配方'))
+  await importRecipe(page, JSON.stringify({ ...baseRecipe, seconds: 15 }))
   const at15sWithClouds = await savePNG()
   assert.notEqual(at15sWithClouds, twilightDefault, '时间推进应驱动云层与云影移动')
 
-  await loadRecipeText(JSON.stringify({ ...baseRecipe, seconds: 60 }))
-  await page.waitForFunction(() => document.querySelector('#notice').textContent.includes('已恢复配方'))
+  await importRecipe(page, JSON.stringify({ ...baseRecipe, seconds: 60 }))
   assert.equal(await savePNG(), twilightDefault, '跨越 60 秒循环周期边界应零跳帧还原同一画面')
+  await importRecipe(page, JSON.stringify({ ...baseRecipe, seconds: 60 - 1 / 30 }))
+  const lastFrame = await savePNG()
+  await importRecipe(page, JSON.stringify({ ...baseRecipe, seconds: 1 / 30 }))
+  const normalStep = await changedPixels(page, twilightDefault, await savePNG())
+  const boundaryStep = await changedPixels(page, lastFrame, twilightDefault)
+  assert.ok(normalStep > 0 && boundaryStep <= normalStep * 3, '循环交界处的变化应与相邻帧同量级')
 
   // 无云时：t=0s 与 t=15s 地形与晨昏线完全静止不漂移
   const noCloudRecipe = structuredClone(baseRecipe)
   noCloudRecipe.settings.layers.Clouds.visible = false
-  await loadRecipeText(JSON.stringify({ ...noCloudRecipe, seconds: 0 }))
+  await importRecipe(page, JSON.stringify({ ...noCloudRecipe, seconds: 0 }))
   const staticAt0 = await savePNG()
-  await loadRecipeText(JSON.stringify({ ...noCloudRecipe, seconds: 15 }))
+  await importRecipe(page, JSON.stringify({ ...noCloudRecipe, seconds: 15 }))
   assert.equal(await savePNG(), staticAt0, '固定视角下地形与港湾夜灯不随时间漂移')
 
   // 全部图层关闭时触发空画面保护；仅开启大气时仍可绘制球缘
@@ -201,10 +295,17 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   const onlyAtmoStats = await inspectPNG(await savePNG())
   assert.equal(onlyAtmoStats.warmLampPixels, 0, '隐藏地表时聚落夜灯也应一并隐藏')
   assert.ok(onlyAtmoStats.visiblePixels > 100, '仅开启大气时应保留球缘薄大气')
-  await field('#settlements').uncheck()
+  assert.ok(await field('#settlements').isDisabled(), '没有地表时聚落开关应不可用')
   await field('#atmosphere').uncheck()
   assert.ok(await field('#empty').isVisible())
   assert.ok(await field('#save').isDisabled())
+  assert.ok(await field('#play').isDisabled())
+  await field('#surface').check()
+  assert.ok(await field('#settlements').isChecked(), '重开地表应恢复聚落偏好')
+  assert.ok(await field('#save').isEnabled())
+  await field('#settlements').uncheck()
+  await field('#surface').uncheck()
+  assert.ok(await field('#empty').isVisible())
 
   // 检查 12、100、160、256 px 下的轮廓完整性与四角严格透明
   await click('#reset-settings')
@@ -219,7 +320,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
     assert.ok(fillRatio > 0.55 && fillRatio < 0.84, `${res}px 主体轮廓占空比异常: ${fillRatio}`)
   }
 
-  // --- 阶段 3：10 色语义调色板、跨星配方往返、历史隔离与 10 次切星零显存泄漏 ---
+  // --- 阶段 3：10 色语义调色板、跨星配方往返、历史隔离与 10 次切星资源计数检查 ---
   await click('#reset-settings')
   await click('#tab-palette')
   assert.equal(await field('.swatch-label').count(), 10)
@@ -232,9 +333,9 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   // 加载示例配方 docs/twilight-ocean.json，先切回无大气层行星测试跨星自动切换
   await click('#preset-switcher button[data-preset="NoAtmosphere"]')
   assert.equal(await field('#planet-name').textContent(), '无大气层行星')
-  const exampleTwilightText = await readFile(new URL('../docs/twilight-ocean.json', import.meta.url), 'utf8')
-  await loadRecipeText(exampleTwilightText)
+  await importRecipe(page, exampleTwilightText)
   await page.waitForFunction(() => document.querySelector('#planet-name').textContent === '暮潮星')
+  assert.equal(await field('output[for="Clouds-wind_speed"]').textContent(), '0.85')
   const exampleTwilightPNG = await savePNG()
   await writeFile('test-results/twilight-example.png', Buffer.from(exampleTwilightPNG, 'base64'))
   const reExported = await downloadRecipe()
@@ -243,13 +344,13 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   // 导入错误色位数的损坏暮潮星配方应被拒绝，不破坏当前画面
   const broken = JSON.parse(exampleTwilightText)
   broken.settings.layers.Surface.colors = ['#000000']
-  await loadRecipeText(JSON.stringify(broken))
+  await importRecipe(page, JSON.stringify(broken), /需要 4 个/)
   await page.waitForSelector('#notice.failure')
   assert.equal(await savePNG(), exampleTwilightPNG, '损坏配方不得清空当前暮潮星作品')
 
   // 导入旧版 docs/sunset.json，应自动切回无大气层行星
   const sunsetText = await readFile(new URL('../docs/sunset.json', import.meta.url), 'utf8')
-  await loadRecipeText(sunsetText)
+  await importRecipe(page, sunsetText)
   await page.waitForFunction(() => document.querySelector('#planet-name').textContent === '无大气层行星')
 
   // 连续往返切换两颗星 10 次，验证 GPU 几何体与纹理零累积
@@ -262,6 +363,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   const statsAfter = await page.evaluate(() => window.pixelPlanets.stats())
   assert.equal(statsAfter.geometries, statsBefore.geometries, '往返切星不得累积几何体')
   assert.equal(statsAfter.textures, statsBefore.textures, '往返切星不得泄漏离屏 FBO 纹理')
+  assert.equal(statsAfter.programs, statsBefore.programs, '往返切星不应累积着色器程序')
 
   // 切回无大气层行星并重置，确保后续旧星测试面对干净的默认状态
   await click('#preset-switcher button[data-preset="NoAtmosphere"]')
@@ -269,5 +371,5 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   await click('#tab-basic')
   assert.equal(await savePNG(), originalNoAtmospherePNG, '切回无大气层行星重置后应逐字节还原初始帧')
   assert.deepEqual(errors, [])
-  console.log('暮潮星三阶段视觉、潮位灭灯、无缝循环、跨星配方与 GPU 零泄漏验收通过', statsAfter)
+  console.log('暮潮星三阶段视觉、潮位灭灯、无缝循环、跨星配方与 GPU 资源计数检查通过', statsAfter)
 }

@@ -1,5 +1,5 @@
 import {
-  GLSL3, HalfFloatType, Mesh, NearestFilter, NoBlending, OrthographicCamera,
+  GLSL3, HalfFloatType, Mesh, NearestFilter, NoBlending, NormalBlending, OrthographicCamera,
   PlaneGeometry, Scene, ShaderMaterial, UnsignedByteType, WebGLRenderer, WebGLRenderTarget,
 } from 'three'
 import type { Layer } from '../build/godot.ts'
@@ -12,10 +12,11 @@ import {
   type TimeFrame,
   type UniformBag,
 } from './presets/types.ts'
-import { cycleSeconds as defaultCycleSeconds, type Settings } from './state.ts'
+import { cycleSeconds as defaultCycleSeconds, type Frame, type Settings } from './state.ts'
 import { toRGBA } from './palette.ts'
 
 type MountedStage = {
+  prepare: () => void
   configure: (settings: Settings) => void
   draw: (seconds: number) => void
   dispose: () => void
@@ -36,6 +37,21 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
   camera.position.z = 1
   const plane = new PlaneGeometry(2, 2)
   let stage: MountedStage | undefined
+  const gl = renderer.getContext()
+  let shaderError: Error | undefined
+  renderer.debug.onShaderError = (context, program, vertex, fragment) => {
+    console.warn('着色器链接失败', context.getProgramInfoLog(program),
+      context.getShaderInfoLog(vertex), context.getShaderInfoLog(fragment))
+    shaderError = new Error('着色器编译失败，请尝试其他浏览器或更新显卡驱动。')
+  }
+
+  function prepareScene(scene: Scene, target: WebGLRenderTarget | null) {
+    renderer.setRenderTarget(target)
+    if (target && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('无法创建行星所需的离屏缓冲。')
+    }
+    renderer.compile(scene, camera)
+  }
 
   function ensureCanvasSize(pixels: number) {
     if (canvas.width !== pixels || canvas.height !== pixels) {
@@ -71,6 +87,7 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
     })
 
     return {
+      prepare() { prepareScene(scene, null) },
       configure(settings: Settings) {
         const { pixels, seed, light, rotation, dither } = settings
         ensureCanvasSize(pixels)
@@ -158,7 +175,7 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
         glslVersion: GLSL3,
         uniforms,
         transparent: !isOffscreen,
-        blending: isOffscreen ? NoBlending : undefined,
+        blending: isOffscreen ? NoBlending : NormalBlending,
         depthTest: false,
         depthWrite: false,
         vertexShader: FULLSCREEN_VERTEX_SHADER,
@@ -168,10 +185,17 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
       const mesh = new Mesh(plane, material)
       mesh.name = spec.name
       scene.add(mesh)
-      return { spec, scene, mesh, material, uniforms, renderTarget, clearedWhileDisabled: false }
+      return {
+        spec, scene, mesh, material, uniforms, renderTarget, clearedWhileDisabled: false,
+        key: undefined as string | undefined,
+        renderedKey: undefined as string | undefined,
+      }
     })
 
     return {
+      prepare() {
+        for (const { scene, renderTarget } of compiled) prepareScene(scene, renderTarget)
+      },
       configure(settings: Settings) {
         activeSettings = settings
         const { pixels, seed, rotation, light, dither } = settings
@@ -180,7 +204,9 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
           if (pass.renderTarget && (pass.renderTarget.width !== pixels || pass.renderTarget.height !== pixels)) {
             pass.renderTarget.setSize(pixels, pixels)
             pass.clearedWhileDisabled = false
+            pass.renderedKey = undefined
           }
+          pass.key = pass.spec.cacheKey?.(settings)
           pass.uniforms.u_pixels.value = pixels
           pass.uniforms.u_seed.value = seed >>> 0
           pass.uniforms.u_rotation.value = rotation * Math.PI / 180
@@ -191,7 +217,6 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
       },
       draw(seconds: number) {
         if (!activeSettings) return
-        if (compiled.some(p => p.spec.precision === 'rgba16f')) supportsHalfFloat()
         const wrapped = cycleSeconds > 0 ? ((seconds % cycleSeconds) + cycleSeconds) % cycleSeconds : 0
         const progress = cycleSeconds > 0 ? wrapped / cycleSeconds : 0
         const timeFrame: TimeFrame = {
@@ -207,9 +232,11 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
               renderer.setRenderTarget(pass.renderTarget)
               renderer.clearColor()
               pass.clearedWhileDisabled = true
+              pass.renderedKey = undefined
             }
             continue
           }
+          if (pass.renderTarget && pass.key !== undefined && pass.key === pass.renderedKey) continue
           pass.clearedWhileDisabled = false
           pass.uniforms.u_time.value = timeFrame.seconds
           pass.uniforms.u_phase.value = timeFrame.phase
@@ -217,6 +244,7 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
           renderer.setRenderTarget(pass.renderTarget)
           renderer.clearColor()
           renderer.render(pass.scene, camera)
+          pass.renderedKey = pass.key
         }
         renderer.setRenderTarget(null)
       },
@@ -230,10 +258,27 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
     }
   }
 
-  function mount(pipeline: RenderPipeline, cycleSeconds: number = defaultCycleSeconds) {
+  function mount(pipeline: RenderPipeline, cycleSeconds: number = defaultCycleSeconds, frame?: Frame) {
+    if (gl.isContextLost()) throw new Error('正在恢复画面，请稍后重试。')
     const next = pipeline.kind === 'layers'
       ? mountLayerStack(pipeline, cycleSeconds)
       : mountMultiPass(pipeline, cycleSeconds)
+    try {
+      shaderError = undefined
+      if (frame) next.configure(frame.settings)
+      next.prepare()
+      // Three.js 在首次读取 uniform 时才检查链接结果。先验证全部程序（含隐藏层），
+      // 等检查返回后再抛错，避免打断渲染器内部的清理和状态栈。
+      for (const program of renderer.info.programs ?? []) program.getUniforms()
+      if (shaderError) throw shaderError
+      if (frame) next.draw(frame.seconds)
+      if (shaderError) throw shaderError
+      if (gl.isContextLost()) throw new Error('正在恢复画面，请稍后重试。')
+    } catch (error) {
+      renderer.setRenderTarget(null)
+      next.dispose()
+      throw error
+    }
     stage?.dispose()
     stage = next
   }
@@ -246,6 +291,16 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
   function draw(seconds: number) {
     if (!stage) throw new Error('渲染管线尚未挂载预设')
     stage.draw(seconds)
+  }
+
+  // 仅在保存时读回。即使开关允许绘制，极低云量等条件也可能让某一帧完全透明。
+  function hasVisiblePixels() {
+    const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] !== 0) return true
+    }
+    return false
   }
 
   function stats(): RendererStats {
@@ -263,7 +318,7 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
     renderer.dispose()
   }
 
-  return { mount, configure, draw, stats, dispose }
+  return { mount, configure, draw, hasVisiblePixels, stats, dispose }
 }
 
 export type PlanetRenderer = ReturnType<typeof createPlanetRenderer>

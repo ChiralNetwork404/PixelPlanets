@@ -1,5 +1,6 @@
 import noAtmosphereLayers from 'virtual:planet'
 import { CELESTIAL_GLSL } from './glsl/index.ts'
+import twilightCloudsSource from './glsl/twilight-clouds.glsl?raw'
 import twilightCompositeSource from './glsl/twilight-composite.glsl?raw'
 import twilightFieldSource from './glsl/twilight-field.glsl?raw'
 import { createNoAtmospherePreset } from './no-atmosphere.ts'
@@ -9,6 +10,7 @@ import type { PresetDefinition } from './types.ts'
 export const noAtmospherePreset = createNoAtmospherePreset(noAtmosphereLayers)
 export const twilightOceanPreset = createTwilightOceanPreset(
   twilightFieldSource,
+  twilightCloudsSource,
   twilightCompositeSource,
   CELESTIAL_GLSL,
 )

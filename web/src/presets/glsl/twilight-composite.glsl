@@ -1,5 +1,5 @@
-// 暮潮星 (TwilightOcean) · Pass 2：邻域感知像素着色、潮位夜灯、偏移云影与薄大气合成
-// 读取 Pass 1 离屏缓冲 u_field，零额外 3D 噪声开销完成：
+// 暮潮星 (TwilightOcean) · 邻域感知像素着色、潮位夜灯、偏移云影与薄大气合成
+// 读取静态地形 u_field 和动态云层 u_clouds，不再计算 3D 噪声。
 //   1. 深蓝海沟 / 青绿浅海大陆架 / 1px 邻域拍岸浅滩 / 暖沙海岸 / 带坡面微浮雕的群岛高地
 //   2. 穿过群岛的晨昏线（覆盖约 1/3 可见夜面）+ 4x4 Bayer 有序抖动 + OKLab 靛紫夜侧色相偏移
 //   3. 受当前海平面与夜侧双重控制的港湾暖灯（涨潮淹没即灭，退潮原位恢复，含 1px 海湾微光倒影）
@@ -9,6 +9,7 @@
 #include <celestial>
 
 uniform sampler2D u_field;
+uniform sampler2D u_clouds;
 uniform float u_pixels;
 uniform vec2 u_light;
 uniform bool u_dither;
@@ -47,7 +48,9 @@ void main() {
   bool onBody = intersectPlanetSphere(pUv, bodyRadius, nView, radialRatio);
   vec3 lightDir = starDirection3d(u_light);
   vec2 limbDir = normalize(pUv - vec2(0.5) + vec2(1e-6));
-  vec2 sunScreenDir = length(lightDir.xy) > 1e-4 ? normalize(lightDir.xy) : vec2(-0.7071, -0.7071);
+  // 正面入射时，云影位移与球缘的方向偏好一起收敛到零。
+  float projected = length(lightDir.xy);
+  vec2 sunScreenDir = lightDir.xy / max(projected, 1e-5) * smoothstep(0.0, 0.30, projected);
   float sunAlignment = clamp(dot(limbDir, sunScreenDir) * 0.5 + 0.5, 0.0, 1.0);
   float bayer = u_dither ? bayer4x4(px) : 0.0;
 
@@ -78,9 +81,11 @@ void main() {
 
   float h = center.r;
   float harbor = center.g;
-  float cloud = center.b;
+  float cloud = u_show_clouds ? fetchField(u_clouds, px, u_pixels).r : 0.0;
   float ndotl = dot(nView, lightDir);
   float cCutoff = cloudThreshold(u_cloud_cover);
+  // 低强度下逐渐移除夜面和暗云的固定色调，保留默认强度下的配色。
+  float tint = u_show_atmo ? smoothstep(0.0, 0.5, u_atmo_strength) : 0.0;
 
   vec3 outColor = vec3(0.0);
   float outAlpha = 0.0;
@@ -144,8 +149,8 @@ void main() {
     if (u_show_clouds && u_cloud_cover > 0.001 && localLight > 0.04) {
       float shadowDist = max(2.0, round(u_pixels * 0.030));
       ivec2 shadowPx = px + ivec2(round(sunScreenDir * shadowDist));
-      vec4 shadowSample = fetchField(u_field, shadowPx, u_pixels);
-      if (shadowSample.a > 0.0 && shadowSample.b > cCutoff + 0.008) {
+      vec4 shadowSample = fetchField(u_clouds, shadowPx, u_pixels);
+      if (shadowSample.a > 0.0 && shadowSample.r > cCutoff + 0.008) {
         inCloudShadow = true;
       }
     }
@@ -155,12 +160,13 @@ void main() {
     if (inCloudShadow) litScore = max(0.05, litScore - 0.28);
     int tier = quantizeBand(litScore, 5, px, 0.16, u_dither);
 
-    vec3 nightTint = u_show_atmo
-      ? mixOklab(albedo * 0.22, u_atmo_colors[1], clamp(0.52 + 0.36 * u_atmo_strength, 0.0, 0.90))
-      : albedo * 0.20;
-    vec3 duskTint = u_show_atmo
-      ? mixOklab(albedo * 0.52, mixOklab(u_atmo_colors[1], vec3(0.58, 0.31, 0.60), 0.42), 0.46 * u_atmo_strength + 0.16)
-      : albedo * 0.44;
+    vec3 nightTint = albedo * 0.20;
+    vec3 duskTint = albedo * 0.44;
+    if (tint > 0.0) {
+      nightTint = mix(nightTint, mixOklab(albedo * 0.22, u_atmo_colors[1], 0.52 + 0.36 * u_atmo_strength), tint);
+      vec3 dusk = mixOklab(u_atmo_colors[1], vec3(0.58, 0.31, 0.60), 0.42);
+      duskTint = mix(duskTint, mixOklab(albedo * 0.52, dusk, 0.46 * u_atmo_strength + 0.16), tint);
+    }
 
     if (tier == 4) {
       outColor = mixOklab(albedo, vec3(0.96, 0.99, 1.0), isLand ? 0.07 : 0.12);
@@ -178,7 +184,7 @@ void main() {
     // --- 3. 刚进入黑暗港湾即点亮的潮位联动聚落暖灯 ---
     // 晨昏线暗侧 (ndotl < 0.24) 且仍露出当前海平面 (h >= u_sea_level + 0.003) 的港口亮起暖灯
     if (u_show_settlements && u_settlement_density > 0.001 && ndotl < 0.24) {
-      float nightDepth = smoothstep(0.24, 0.04, ndotl);
+      float nightDepth = 1.0 - smoothstep(0.04, 0.24, ndotl);
       float densityGate = mix(0.92, 0.20, clamp(u_settlement_density, 0.0, 1.0));
       float mainGate = mix(0.96, 0.48, clamp(u_settlement_density, 0.0, 1.0));
 
@@ -210,9 +216,8 @@ void main() {
     vec3 dayCloud = u_cloud_colors[0];
     vec3 midCloud = mixOklab(u_cloud_colors[1], u_cloud_colors[0], 0.68);
     vec3 duskCloud = u_cloud_colors[1];
-    vec3 deepNightCloud = u_show_atmo
-      ? mixOklab(u_cloud_colors[1] * 0.46, u_atmo_colors[1], 0.55)
-      : u_cloud_colors[1] * 0.42;
+    vec3 deepNightCloud = mix(u_cloud_colors[1] * 0.42,
+      mixOklab(u_cloud_colors[1] * 0.46, u_atmo_colors[1], 0.55), tint);
 
     vec3 cloudColor = cTier == 3 ? dayCloud : (cTier == 2 ? midCloud : (cTier == 1 ? duskCloud : deepNightCloud));
     float cloudOpacity = thickness > 0.12 ? 1.0 : 0.80;
@@ -225,7 +230,7 @@ void main() {
     float limb = 1.0 - nView.z;
     float fresnel = pow(clamp(limb, 0.0, 1.0), 2.8);
     float sunRim = smoothstep(-0.08, 0.65, ndotl) * mix(0.35, 1.0, sunAlignment);
-    float nightRim = smoothstep(0.25, -0.45, ndotl);
+    float nightRim = 1.0 - smoothstep(-0.45, 0.25, ndotl);
 
     if (outAlpha > 0.0) {
       float rimGlow = fresnel * sunRim * 0.75 * u_atmo_strength;

@@ -1,4 +1,5 @@
 import { toRGBFloats } from '../palette.ts'
+import type { Settings } from '../state.ts'
 import { composeFragmentShader } from './glsl/compose.ts'
 import type { PresetDefinition, PresetSchema } from './types.ts'
 
@@ -48,11 +49,25 @@ export function randomTwilightPalette(random: () => number = Math.random): strin
   ]
 }
 
+function hasClouds({ layers: { Clouds } }: Settings) {
+  return Clouds.visible && Clouds.params.cloud_cover > 0
+}
+
+function hasAtmosphere({ layers: { Atmosphere } }: Settings) {
+  return Atmosphere.visible && Atmosphere.params.atmo_strength > 0
+}
+
 export const twilightOceanSchema: PresetSchema = {
   id: 'TwilightOcean',
   title: '暮潮星',
   subtitle: 'Twilight ocean',
   cycleSeconds: 60,
+  previewMode(settings) {
+    const { Surface, Clouds } = settings.layers
+    if (hasClouds(settings)) return Clouds.params.wind_speed > 0 ? 'animated' : 'static'
+    // 聚落灯光必须附着在地表上。
+    return Surface.visible || hasAtmosphere(settings) ? 'static' : 'empty'
+  },
   defaultGlobals: {
     seed: 731,
     pixels: 160,
@@ -75,6 +90,7 @@ export const twilightOceanSchema: PresetSchema = {
     {
       id: 'Settlements',
       label: '聚落',
+      requires: 'Surface',
       colorLabels: ['主港暖灯', '零星灯火'],
       defaultColors: ['#ffd27d', '#ff965b'],
       params: {
@@ -107,13 +123,11 @@ export const twilightOceanSchema: PresetSchema = {
 
 export function createTwilightOceanPreset(
   fieldShaderSource: string,
+  cloudsShaderSource: string,
   compositeShaderSource: string,
   celestialLibrary: string,
 ): PresetDefinition {
-  const surfaceBuffer = new Float32Array(12)
-  const settlementBuffer = new Float32Array(6)
-  const cloudBuffer = new Float32Array(6)
-  const atmoBuffer = new Float32Array(6)
+  const bodyLibrary = celestialLibrary + '\nconst float AXIAL_TILT = 0.24;\n'
 
   return {
     ...twilightOceanSchema,
@@ -124,16 +138,25 @@ export function createTwilightOceanPreset(
           name: 'twilight-field',
           target: 'u_field',
           precision: 'rgba16f',
-          fragmentShader: composeFragmentShader(fieldShaderSource, celestialLibrary),
-          createUniforms: () => ({
-            u_land_scale: 3.2,
-            u_wind_speed: 0.8,
-          }),
+          fragmentShader: composeFragmentShader(fieldShaderSource, bodyLibrary),
+          createUniforms: () => ({ u_land_scale: 3.2 }),
           configure(uniforms, settings) {
             uniforms.u_land_scale.value = settings.layers.Surface.params.land_scale
+          },
+          enabled: settings => settings.layers.Surface.visible,
+          cacheKey: ({ seed, rotation, pixels, layers }) =>
+            [seed, rotation, pixels, layers.Surface.params.land_scale].join('/'),
+        },
+        {
+          name: 'twilight-clouds',
+          target: 'u_clouds',
+          precision: 'rgba16f',
+          fragmentShader: composeFragmentShader(cloudsShaderSource, bodyLibrary),
+          createUniforms: () => ({ u_wind_speed: 0.8 }),
+          configure(uniforms, settings) {
             uniforms.u_wind_speed.value = settings.layers.Clouds.params.wind_speed
           },
-          enabled: settings => settings.layers.Surface.visible || settings.layers.Clouds.visible,
+          enabled: hasClouds,
         },
         {
           name: 'twilight-composite',
@@ -147,27 +170,27 @@ export function createTwilightOceanPreset(
             u_settlement_density: 0.62,
             u_cloud_cover: 0.46,
             u_atmo_strength: 0.72,
-            u_surface_colors: surfaceBuffer,
-            u_settlement_colors: settlementBuffer,
-            u_cloud_colors: cloudBuffer,
-            u_atmo_colors: atmoBuffer,
+            u_surface_colors: new Float32Array(12),
+            u_settlement_colors: new Float32Array(6),
+            u_cloud_colors: new Float32Array(6),
+            u_atmo_colors: new Float32Array(6),
           }),
           configure(uniforms, settings) {
             const { Surface, Settlements, Clouds, Atmosphere } = settings.layers
             uniforms.u_show_surface.value = Surface.visible
-            uniforms.u_show_settlements.value = Settlements.visible
-            uniforms.u_show_clouds.value = Clouds.visible
-            uniforms.u_show_atmo.value = Atmosphere.visible
+            uniforms.u_show_settlements.value = Surface.visible && Settlements.visible
+            uniforms.u_show_clouds.value = hasClouds(settings)
+            uniforms.u_show_atmo.value = hasAtmosphere(settings)
 
             uniforms.u_sea_level.value = Surface.params.sea_level
             uniforms.u_settlement_density.value = Settlements.params.settlement_density
             uniforms.u_cloud_cover.value = Clouds.params.cloud_cover
             uniforms.u_atmo_strength.value = Atmosphere.params.atmo_strength
 
-            uniforms.u_surface_colors.value = toRGBFloats(Surface.colors, surfaceBuffer)
-            uniforms.u_settlement_colors.value = toRGBFloats(Settlements.colors, settlementBuffer)
-            uniforms.u_cloud_colors.value = toRGBFloats(Clouds.colors, cloudBuffer)
-            uniforms.u_atmo_colors.value = toRGBFloats(Atmosphere.colors, atmoBuffer)
+            toRGBFloats(Surface.colors, uniforms.u_surface_colors.value as Float32Array)
+            toRGBFloats(Settlements.colors, uniforms.u_settlement_colors.value as Float32Array)
+            toRGBFloats(Clouds.colors, uniforms.u_cloud_colors.value as Float32Array)
+            toRGBFloats(Atmosphere.colors, uniforms.u_atmo_colors.value as Float32Array)
           },
         },
       ],

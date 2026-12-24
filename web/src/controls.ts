@@ -34,6 +34,7 @@ export function renderPresetSwitcher(
   signal: AbortSignal,
 ) {
   const switcher = document.getElementById('preset-switcher')!
+  const focused = switcher.contains(document.activeElement)
   switcher.replaceChildren()
   switcher.hidden = presets.length <= 1
   if (presets.length <= 1) return
@@ -45,6 +46,7 @@ export function renderPresetSwitcher(
     item.setAttribute('aria-pressed', String(preset.id === activeId))
     item.addEventListener('click', () => onSelect(preset.id), { signal })
     switcher.append(item)
+    if (focused && preset.id === activeId) item.focus({ preventScroll: true })
   }
 }
 
@@ -122,11 +124,12 @@ export function bindControls(
     container.append(title, field)
     parent.append(container)
     bind(field, state => String(get(state)), (state, control) => set(state, control.valueAsNumber))
+    // 0.05 和 0.01 均需保留两位小数。
+    const decimals = String(range.step).split('.')[1]?.length ?? 0
     sync.push(state => {
       const value = get(state)
       const progress = (value - range.min) / (range.max - range.min)
       field.style.setProperty('--progress', progress * 100 + '%')
-      const decimals = Math.max(0, Math.round(-Math.log10(range.step)))
       output.value = value.toFixed(decimals) + unit
     })
   }
@@ -153,7 +156,7 @@ export function bindControls(
   }
 
   for (const layerSchema of schema.layers) {
-    const { id, label, colorLabels, params } = layerSchema
+    const { id, label, colorLabels, params, requires } = layerSchema
     const layer = defaults.layers[id]
     const row = document.createElement('div')
     row.className = 'layer'
@@ -166,6 +169,20 @@ export function bindControls(
     layers.append(row)
     bind(visible, state => String(state.layers[id].visible),
       (state, control) => { state.layers[id].visible = control.checked })
+    if (requires) {
+      const dependency = schema.layers.find(item => item.id === requires)!
+      const hint = document.createElement('span')
+      hint.className = 'layer-hint'
+      hint.textContent = '需要开启' + dependency.label
+      row.append(hint)
+      sync.push(state => {
+        const disabled = !state.layers[requires].visible
+        visible.disabled = disabled
+        visible.checked = !disabled && state.layers[id].visible
+        visible.title = disabled ? hint.textContent! : '显示' + label
+        hint.hidden = !disabled
+      })
+    }
 
     const details = document.createElement('details')
     const summary = document.createElement('summary')

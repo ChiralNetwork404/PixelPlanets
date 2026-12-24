@@ -15,30 +15,29 @@ function download(name: string, text: string, type: string) {
 
 export function bindFiles<T extends PresetSchema>(
   sessions: SessionManager<T>,
-  onPresetSwitched: () => void,
+  onRecipe: (recipe: ReturnType<typeof decodePresetRecipe>) => void,
   refresh: () => void,
-  pause: () => void,
   signal: AbortSignal,
 ) {
   const button = (id: string, action: () => void) =>
     document.getElementById(id)!.addEventListener('click', action, { signal })
 
   const file = document.querySelector<HTMLInputElement>('#recipe-file')!
+  let importNumber = 0
   button('load-recipe', () => file.click())
   file.addEventListener('change', async () => {
     const recipe = file.files?.[0]
     file.value = ''
     if (!recipe) return
+    const current = ++importNumber
     try {
       if (recipe.size > 64 * 1024) throw new Error('请选择不超过 64 KB 的 JSON 配方。')
-      const decoded = decodePresetRecipe(await recipe.text(), sessions.presets)
-      // 完整校验通过后才切换预设与状态，暂停在配方记录的准确时刻；校验失败不污染当前画面。
-      pause()
-      const switched = sessions.applyRecipe(decoded)
-      if (switched) onPresetSwitched()
-      else refresh()
+      const text = await recipe.text()
+      if (current !== importNumber || signal.aborted) return
+      onRecipe(decodePresetRecipe(text, sessions.presets))
       notify('已恢复配方，停在保存的画面')
     } catch (error) {
+      if (current !== importNumber || signal.aborted) return
       notify(error instanceof Error ? error.message : '无法读取此配方', true)
     }
   }, { signal })

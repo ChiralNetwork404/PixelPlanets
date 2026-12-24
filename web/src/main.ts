@@ -1,10 +1,10 @@
 import { createPlanetRenderer, type RendererStats } from './planet.ts'
 import { PRESETS } from './presets/index.ts'
-import type { PresetDefinition } from './presets/types.ts'
-import { createSessionManager } from './state.ts'
+import { previewModeFor, type PreviewMode, type PresetDefinition } from './presets/types.ts'
+import { createSessionManager, type Frame } from './state.ts'
 import { bindControls, bindTabs, renderPresetSwitcher } from './controls.ts'
 import { bindFiles } from './files.ts'
-import { hideNotice } from './notice.ts'
+import { hideNotice, notify } from './notice.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#planet')!
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement
@@ -27,7 +27,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
   const appEvents = new AbortController()
   const { signal } = appEvents
   let presetEvents: AbortController | undefined
-  let sessions = createSessionManager(initialPresets)
+  const sessions = createSessionManager(initialPresets)
   let syncControls = () => {}
 
   document.addEventListener('pointerdown', hideNotice, { signal })
@@ -38,7 +38,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
   let last = 0
   let frame = 0
   let lost = false
-  let empty = false
+  let mode: PreviewMode = 'empty'
 
   function tick(now: number) {
     if (now - last >= 1000 / 30 - 1) {
@@ -52,38 +52,44 @@ function start(initialPresets: readonly PresetDefinition[]) {
   function playback(active: boolean) {
     playing = active
     cancelAnimationFrame(frame)
-    const running = playing && !lost && !empty
+    const running = playing && !lost && mode === 'animated'
     if (running && !document.hidden) {
       last = performance.now()
       frame = requestAnimationFrame(tick)
     }
-    status.textContent = lost ? '正在恢复画面' : running ? '实时预览' : '已暂停'
+    status.textContent = lost ? '正在恢复画面' : running ? '实时预览' : mode === 'static' ? '静态预览' : '已暂停'
     status.parentElement!.classList.toggle('paused', !running)
-    play.disabled = empty || lost
+    play.disabled = mode !== 'animated' || lost
+    play.title = mode === 'static' ? '当前设置下画面静止' : ''
     play.querySelector('span')!.textContent = running ? '暂停' : '播放'
     play.querySelector('path')!.setAttribute('d', running ? 'M8 5v14m8-14v14' : 'M6 4v16l13-8z')
-    button('save').disabled = lost || empty
+    button('save').disabled = lost || mode === 'empty'
   }
 
-  function refresh() {
+  function syncUI(restart = false) {
     syncControls()
     button('undo').disabled = !sessions.editor.canUndo
     button('redo').disabled = !sessions.editor.canRedo
-    const hidden = !Object.values(sessions.editor.settings.layers).some(layer => layer.visible)
-    if (hidden !== empty) {
-      empty = hidden
-      document.getElementById('empty')!.hidden = !empty
+    const next = previewModeFor(sessions.active, sessions.editor.settings)
+    if (restart || next !== mode) {
+      mode = next
+      document.getElementById('empty')!.hidden = mode !== 'empty'
       playback(playing)
     }
-    if (lost) return
-    planet.configure(sessions.editor.settings)
-    planet.draw(sessions.editor.seconds)
   }
 
-  function mountActivePreset() {
+  function drawFrame({ settings, seconds }: Frame) {
+    planet.configure(settings)
+    planet.draw(seconds)
+  }
+
+  function refresh() {
+    syncUI()
+    if (!lost) drawFrame(sessions.editor)
+  }
+
+  function bindActivePreset() {
     const active = sessions.active
-    // 先准备并编译新预设的 GPU 资源，成功后再释放旧事件绑定并刷新控件。
-    planet.mount(active.pipeline, active.cycleSeconds)
     presetEvents?.abort()
     presetEvents = new AbortController()
     document.title = 'PixelPlanets · ' + active.title
@@ -94,14 +100,41 @@ function start(initialPresets: readonly PresetDefinition[]) {
     renderPresetSwitcher(sessions.presets, active.id, switchPreset, presetEvents.signal)
     syncControls = bindControls(sessions.editor, sessions.defaults, active, refresh, presetEvents.signal)
     syncHexGuide()
-    refresh()
+  }
+
+  // 先绘制候选帧。成功前保留旧会话、历史、播放意图和事件绑定。
+  function activate(id: string, recipe?: Frame) {
+    if (lost) throw new Error('正在恢复画面，请稍后重试。')
+    const { preset, editor } = sessions.getSession(id)
+    const switching = id !== sessions.active.id
+    if (!switching && !recipe) return
+    try {
+      if (switching) planet.mount(preset.pipeline, preset.cycleSeconds, recipe ?? editor)
+      else drawFrame(recipe!)
+    } catch (error) {
+      // 准备候选帧时画布尺寸可能改变，按原时间重新绘制旧星。
+      drawFrame(sessions.editor)
+      throw error
+    }
+    if (recipe) {
+      sessions.applyRecipe({ presetId: id, settings: recipe.settings, seconds: recipe.seconds })
+      playing = false
+    } else {
+      sessions.select(id)
+    }
+    if (switching) bindActivePreset()
+    syncUI(true)
   }
 
   function switchPreset(id: string) {
-    if (sessions.select(id)) mountActivePreset()
+    try {
+      activate(id)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '无法切换天体预设。', true)
+    }
   }
 
-  const syncHexGuide = bindFiles(sessions, mountActivePreset, refresh, () => playback(false), signal)
+  const syncHexGuide = bindFiles(sessions, recipe => activate(recipe.presetId, recipe), refresh, signal)
 
   function change(action: () => void) {
     action()
@@ -159,14 +192,24 @@ function start(initialPresets: readonly PresetDefinition[]) {
     playback(playing)
   }, { signal })
   canvas.addEventListener('webglcontextrestored', () => {
-    lost = false
-    refresh()
-    playback(playing)
+    try {
+      // 上下文恢复后原缓存中的 GPU 数据已失效，必须重建所有离屏纹理。
+      planet.mount(sessions.active.pipeline, sessions.active.cycleSeconds, sessions.editor)
+      lost = false
+      syncUI(true)
+    } catch (error) {
+      status.textContent = '恢复失败'
+      notify(error instanceof Error ? error.message : '请保存配方后刷新页面。', true)
+    }
   }, { signal })
 
   button('save').addEventListener('click', () => {
     // 同步重绘当前帧即可读回，避免为截图始终保留 WebGL 绘图缓冲区。
     planet.draw(sessions.editor.seconds)
+    if (!planet.hasVisiblePixels()) {
+      notify('当前帧完全透明，请调整图层或参数后再保存。', true)
+      return
+    }
     const link = document.createElement('a')
     link.download = 'planet-' + sessions.editor.settings.seed + '.png'
     link.href = canvas.toDataURL('image/png')
@@ -185,8 +228,9 @@ function start(initialPresets: readonly PresetDefinition[]) {
   }, { signal })
   import.meta.hot?.dispose(dispose)
 
-  mountActivePreset()
-  playback(playing)
+  planet.mount(sessions.active.pipeline, sessions.active.cycleSeconds, sessions.editor)
+  bindActivePreset()
+  syncUI(true)
 
   window.pixelPlanets = {
     get activePresetId() { return sessions.active.id },
