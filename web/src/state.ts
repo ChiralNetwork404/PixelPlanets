@@ -4,6 +4,10 @@ import { toHex } from './palette.ts'
 import { defaultsFromSchema, type PresetSchema } from './presets/types.ts'
 
 export type LayerState = { visible: boolean; colors: string[]; params: Record<string, number> }
+export type Motion = {
+  enabled: boolean
+  effects: Record<string, { enabled: boolean; value: number }>
+}
 export type Settings = {
   seed: number
   pixels: number
@@ -11,6 +15,7 @@ export type Settings = {
   rotation: number
   light: [number, number]
   dither: boolean
+  motion?: Motion
   view?: ModelView
   layers: Record<string, LayerState>
 }
@@ -108,6 +113,9 @@ export function createEditor(defaults: Settings, cycle: number = cycleSeconds) {
     get canRedo() { return redo.length > 0 },
     advance(delta: number) {
       current.seconds = (current.seconds + delta * current.settings.speed) % cycle
+    },
+    seek(seconds: number) {
+      current.seconds = seconds % cycle
     },
     edit(update: (draft: Settings) => void, key?: string) {
       const draft = structuredClone(current.settings)

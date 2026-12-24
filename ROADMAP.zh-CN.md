@@ -8,11 +8,11 @@
 | --- | --- | --- |
 | 项目隔离 | Node 项目在 `web/`，`.gdignore` 避免 Godot 导入网页依赖 | Godot 可独立运行原项目，干净检出后可在 `web/` 运行 `npm ci` |
 | 像素预设 | 旧星在构建期读取 Godot 场景与 Shader；新星通过 `web/src/presets/` 接入原生 GLSL 3 与语义化预设契约 | 缺少参数、颜色数量错误或离屏 Pass 拓扑非法时在构建/挂载前报错 |
-| 多通道像素渲染 | 单一 `WebGLRenderer` 与共享平面。暮潮星将静态地形和动态云层分别写入同分辨率离屏缓冲（`RGBA16F` / `RGBA8`），再以 `texelFetch` 合成 | 连续往返切换两颗星 10 次后检查 `renderer.info` 的几何体、纹理和程序计数 |
+| 多通道像素渲染 | 单一 `WebGLRenderer` 与共享平面。暮潮星将静态地形和动态云层分别写入离屏缓冲（`RGBA16F` / `RGBA8`），再以 `texelFetch` 合成 | 连续往返切换两颗星 10 次后检查 `renderer.info` 的几何体、纹理和程序计数 |
 | 帧调度与循环 | 预览目标每秒 30 帧。暂停、无有效图层、静态预览及标签页隐藏时停止调度 | 浏览器测试检查静态停绘、地形缓存复用和 60 秒循环边界前后相邻帧的像素变化 |
 | 缓存 | 应用、Three.js 核心和渲染器分开构建 | 修改着色器、预设或交互后 Three.js 核心分包哈希保持稳定 |
 | 多星状态与历史 | `SessionManager` 按预设隔离默认快照、当前帧时间与最多 60 步撤销栈 | 切换星球不丢失各自编辑进度，撤销与重做严格限制在当前激活天体内 |
-| 跨星配方 | 第 1 版像素配方与第 2 版三维配方按 `preset` 字段匹配目标预设，先完整校验参数步长与色位数再切换场景 | 损坏或未知天体配方不改变当前作品，跨星导入 `sunset.json` 与 `twilight-ocean.json` 均可精确还原保存帧 |
+| 跨星配方 | 第 1 版经典像素、第 2 版三维与第 3 版动态像素配方按 `preset` 字段匹配目标预设，先完整校验参数步长与色位数再切换场景 | 损坏或未知天体配方不改变当前作品，跨星导入 `sunset.json` 与 `twilight-ocean.json` 均可精确还原保存帧 |
 | 视觉回归 | 原版两张 Godot 参考图与原创星网页参考帧自动比对导出 PNG | 旧星透明度一致。新星透明边界一致，Alpha 误差最多 1。RGB 任一通道相差超过 1 的可见像素不超过全图 1% |
 | 在线访问 | [GitHub Pages](https://chiralnetwork404.github.io/PixelPlanets/) 仅发布通过检查的 `main` 生产包 | [发布记录](https://github.com/ChiralNetwork404/PixelPlanets/actions/workflows/check-web.yml) 可核对提交与部署结果 |
 
@@ -22,7 +22,8 @@
 | --- | --- | --- | --- | --- |
 | 无大气层（默认） | [no-atmosphere.png](web/tests/no-atmosphere.png) | Godot 4.2.1 `gl_compatibility` | 100 px · 0 s | 种子 731，旋转 0°，光照 25%、25%，抖动开，原场景 5 色 |
 | 无大气层（编辑） | [no-atmosphere-edited.png](web/tests/no-atmosphere-edited.png) | Godot 4.2.1 `gl_compatibility` | 100 px · 0 s | 种子 173，旋转 57°，光照 68%、34%，抖动关，[暖色配方](web/docs/sunset.json) |
-| 暮潮星（默认） | [twilight-ocean.png](web/tests/twilight-ocean.png) | 网页 Three.js / WebGL 2 原生 GLSL 3 | 160 px · 0 s | 种子 731，旋转 0°，光照 28%、32%，抖动开，默认 4 层 10 色（另附非零时刻[暮潮示例配方](web/docs/twilight-ocean.json)） |
+| 暮潮星（经典） | [twilight-ocean.png](web/tests/twilight-ocean.png) | 网页 Three.js / WebGL 2 原生 GLSL 3 | 160 px · 0 s | 种子 731，旋转 0°，光照 28%、32%，抖动开，默认 4 层 10 色（另附非零时刻[暮潮示例配方](web/docs/twilight-ocean.json)） |
+| 暮潮星（动态） | [twilight-motion.png](web/tests/twilight-motion.png) | 网页 Three.js / WebGL 2 原生 GLSL 3 | 160 px · 0 s | [第 3 版动态示例](web/docs/twilight-motion.json)，八项效果开启，时间轴起点 |
 
 仅在确认原版 Godot 基准发生变化时，才在具备图形环境的仓库根目录运行以下命令更新前两张 Godot 参考图：
 
@@ -47,9 +48,17 @@ godot --path . --rendering-method gl_compatibility --script res://web/tests/capt
 
 - 按 [README](README.md) 运行单测与浏览器测试。检查 `web/test-results/model-rings.png` 和 `model-mobile.png`，用 glTF 查看器打开 `web/test-results/twilight-model.glb`，旋转到背面确认网格和贴图连续。
 - 通过「视角」调节地形起伏，核对轮廓变化。改变海平面，核对水壳半径与港灯。星环倾角改变时确认前后遮挡，切换 2D / 3D 后撤销应完整恢复上一步。
-- 2D 的三张基准图保持独立，三维外观由浏览器交互和几何断言验证。移动端真机性能仍需单独测量。
+- 2D 的四张基准图保持独立，三维外观由浏览器交互和几何断言验证。移动端真机性能仍需单独测量。
+
+## 已完成里程碑 · 暮潮星 2D 动态生态
+
+- 整球经纬图横向周期采样，纵向采到两极。默认 160 px 画面使用 512 × 257 纹理。每帧将海拔和港口位置投影到与输出同尺寸的天气缓冲，邻域采样继续按输出像素计算。
+- 每个周期自转 1 至 3 圈，涨落潮两次。航线、波光、夜云放电和极光都从同一相位取样。地表、云层、聚落或大气关闭时，相关效果同步停用。
+- 参考 PixelCore 的分材质色阶方法，分别限制海面、云顶、夜灯、球缘与极光的颜色变化。默认帧检查 RGB 色数和参考图，具体效果通过开关对照与整轮首尾检测验证。PixelCore 只用于开发时的图像分析。
 
 ## 后续可选方向
+
+优先打磨像素模式与新星球。三维功能按明确需求另行安排。
 
 - 在多通道离屏管线与 `celestial.glsl` 基础上继续拓展具有空间遮挡或折射特征的复杂天体（如带环与环影的气态巨行星、熔岩裂谷溢光行星、带引力透镜扭曲的黑洞或双星系统）。
 - 按用户需求评估精灵序列图（Sprite Sheet）或 GIF 动图导出。

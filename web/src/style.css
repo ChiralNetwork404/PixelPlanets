@@ -7,7 +7,8 @@
   color-scheme: dark;
   font: 15px/1.5 system-ui, "Microsoft YaHei", sans-serif;
   color: #eef0fd;
-  background: #0b0d19;
+  background: radial-gradient(ellipse at 18% 0%, #19193666, transparent 62%),
+              linear-gradient(#0b0d19de, #0b0d19de), url('./sky.svg'), #0b0d19;
   --accent: #baa8ff;
   --muted: #a2a8c0;
   --line: #30334a;
@@ -54,8 +55,20 @@ main {
   place-items: center;
   position: relative;
   isolation: isolate;
-  background: url('./sky.svg'), radial-gradient(ellipse at center, #282e53, #131731 57%, #0d1022);
+  background: #090b17;
   container-type: size;
+}
+.preview.model { background: url('./sky.svg'), radial-gradient(ellipse at center, #282e53, #131731 57%, #0d1022) }
+.preview[data-sky=nebula]:not(.model)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: url('./nebula.png') center / cover;
+  image-rendering: pixelated;
+}
+.preview[data-sky=grid]:not(.model) {
+  background: conic-gradient(#383b4c 25%, #2a2d3d 0 50%, #383b4c 0 75%, #2a2d3d 0) 0 0 / 24px 24px;
 }
 #planet {
   width: min(72cqw, 65cqh);
@@ -65,7 +78,14 @@ main {
   touch-action: none;
   cursor: crosshair;
 }
-.preview::before {
+/* 棋盘用于检查透明边界。空间足够时把每个源像素放大为相同宽度的整格。 */
+@supports (width: round(down, 100px, 10px)) {
+  .preview[data-sky=grid]:not(.model) #planet {
+    --available: min(84cqw, max(65cqh, 100cqh - 144px));
+    width: min(var(--available), max(var(--native-width), round(down, var(--available), var(--native-width))));
+  }
+}
+.preview[data-sky=nebula]::before, .preview.model::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -73,16 +93,29 @@ main {
   aspect-ratio: 1;
   background: #7378d6;
   border-radius: 50%;
-  opacity: .15;
-  box-shadow: 0 0 90px 14px #7e82ff;
+  opacity: .12;
+  box-shadow: 0 0 75px 14px #798bff;
   filter: blur(20px);
 }
+.preview.model::before { opacity: .15; box-shadow: 0 0 90px 14px #7e82ff }
 .status, .toolbar { position: absolute; left: 28px; color: #bcc2dc; font-size: 13px }
 .status { top: 25px; gap: 9px; pointer-events: none }
 .status i { width: 7px; height: 7px; border-radius: 50%; background: #8ce4cc; box-shadow: 0 0 9px #60fedd70 }
 .paused i { background: var(--muted); box-shadow: none }
-.toolbar { bottom: 24px; right: 24px }
-.hint { gap: 8px }
+.toolbar { bottom: 24px; right: 24px; gap: 14px }
+.hint { gap: 8px; margin-right: auto; white-space: nowrap }
+.status, .hint, #elapsed { text-shadow: 0 1px 3px #090b17 }
+#backgrounds, #timeline { display: flex; align-items: center; gap: 4px }
+#backgrounds { background: #101329dc; border: 1px solid #414664; border-radius: 10px; padding: 3px }
+#backgrounds button { height: 32px; min-width: 32px; border: 0; border-radius: 6px; background: transparent }
+#backgrounds button:hover { background: #292c46 }
+#backgrounds button[aria-pressed=true] { background: #37345b; color: #dfd6ff }
+#backgrounds svg { width: 16px; height: 16px }
+.preview.model #backgrounds, #timeline[hidden] { display: none }
+#timeline { min-width: 0; flex: 1; max-width: 320px; gap: 10px; margin-left: auto }
+#seek { min-width: 0; height: 32px }
+#seek:disabled { opacity: .45; cursor: default }
+#elapsed { min-width: 6ch; text-align: right; font-size: 13px; color: #e4dfff }
 .error { padding: 26px; text-align: center }
 form {
   display: grid;
@@ -383,22 +416,45 @@ footer b { padding: 0 5px }
 #view .field { gap: 3px }
 #reset-view { font-size: 14px; height: 34px }
 #view[hidden] { display: none }
-[role=tablist]:has(#tab-view:not([hidden])) { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+[role=tablist]:has(:is(#tab-view, #tab-motion):not([hidden])) { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+#motion { gap: 12px; align-content: start }
+.motion-master { font-weight: 600; border-bottom: 1px solid var(--line); padding-bottom: 12px }
+#cycle-label { font-size: 12px; font-weight: 400; color: var(--muted); margin-right: auto; padding-left: 10px }
+#effects { display: grid; gap: clamp(9px, 1.5vh, 16px) }
+#effects > div { display: flex; align-items: center; gap: 10px; min-height: 24px }
+#effects .field { flex: 1; grid-template-columns: 4.4em 1fr 3em; align-items: center; gap: 10px }
+#effects label { display: contents; font-size: 13px }
+#effects output { grid-area: 1 / 3; text-align: right; font-size: 13px }
+#effects input[type=range] { grid-area: 1 / 2; min-width: 0 }
+#effects input[role=switch] { width: 30px; height: 18px }
+#effects input[role=switch]::after { width: 12px; height: 12px }
+#effects input[role=switch]:checked::after { transform: translateX(12px) }
+#effects .field:has(:disabled), #effects input[role=switch]:disabled { opacity: .48 }
+#effects :disabled { cursor: default }
+#motion-note { margin: 0; font-size: 13px; color: var(--muted) }
 .exports { display: flex; gap: 10px }
 .exports button { flex: 1; height: 46px }
 #save-model { color: #dacfff; background-color: #2f2949; border-color: #615484 }
 #save-model:hover:enabled { background-color: #3d345e }
+@container (max-width: 650px) {
+  .toolbar:has(#timeline:not([hidden])) .hint { display: none }
+}
 @container (max-width: 530px) {
   .modes { left: 14px; transform: none; top: 12px }
   .status { top: auto; bottom: 62px; left: 14px }
   .model .status { top: 60px; bottom: auto; left: 15px }
   .modes button { padding: 0 8px; height: 30px; gap: 6px }
-  .toolbar { left: 12px; right: 12px; bottom: 12px }
+  .toolbar { left: 12px; right: 12px; bottom: 12px; gap: 9px }
+  .hint { display: none }
+  #timeline { gap: 4px }
+  #backgrounds { gap: 0 }
+  #backgrounds button { min-width: 30px; padding: 0 }
   .tools button span { display: none }
   .history { top: 13px; right: 12px }
   .preview.model #planet { width: min(94cqw, 68cqh) }
 }
 @container (max-width: 345px) {
+  #elapsed { display: none }
   .modes svg { display: none }
   .tools { padding: 2px; gap: 0 }
   .tools button { padding: 0 4px; min-width: 30px }

@@ -30,12 +30,32 @@ function start(initialPresets: readonly PresetDefinition[]) {
   const appEvents = new AbortController()
   const { signal } = appEvents
   let presetEvents: AbortController | undefined
-  const sessions = createSessionManager(initialPresets)
+  const sessions = createSessionManager(initialPresets, document.body.dataset.initialPreset)
   let syncControls = () => {}
 
   document.addEventListener('pointerdown', hideNotice, { signal })
   document.addEventListener('keydown', hideNotice, { signal })
   bindTabs(signal)
+
+  const previewPanel = canvas.closest<HTMLElement>('.preview')!
+  const skies = document.querySelectorAll<HTMLButtonElement>('#backgrounds button')
+  for (const sky of skies) {
+    sky.addEventListener('click', () => {
+      previewPanel.dataset.sky = sky.dataset.sky
+      for (const item of skies) item.setAttribute('aria-pressed', String(sky === item))
+    }, { signal })
+  }
+  const timeline = document.getElementById('timeline')!
+  const seek = document.querySelector<HTMLInputElement>('#seek')!
+  const elapsed = document.querySelector<HTMLOutputElement>('#elapsed')!
+  function syncTime() {
+    if (timeline.hidden) return
+    const cycle = sessions.active.cycleSeconds
+    const time = sessions.editor.seconds % cycle
+    seek.value = String(time)
+    seek.style.setProperty('--progress', time * 100 / cycle + '%')
+    elapsed.value = time.toFixed(1) + ' s'
+  }
 
   let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches
   let last = 0
@@ -49,6 +69,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
     if (now - last >= 1000 / 30 - 1) {
       sessions.editor.advance((now - last) / 1000)
       planet.draw(sessions.editor.seconds)
+      syncTime()
       last = now
     }
     frame = requestAnimationFrame(tick)
@@ -65,6 +86,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
     status.textContent = lost ? '正在恢复画面' : running ? '实时预览' : mode === 'static' ? '静态预览' : '已暂停'
     status.parentElement!.classList.toggle('paused', !running)
     play.disabled = mode !== 'animated' || lost
+    seek.disabled = play.disabled
     play.title = mode === 'static' ? '当前设置下画面静止' : ''
     play.querySelector('span')!.textContent = running ? '暂停' : '播放'
     play.querySelector('path')!.setAttribute('d', running ? 'M8 5v14m8-14v14' : 'M6 4v16l13-8z')
@@ -78,6 +100,10 @@ function start(initialPresets: readonly PresetDefinition[]) {
 
   function syncUI(restart = false) {
     syncControls()
+    canvas.style.setProperty('--native-width', sessions.editor.settings.pixels + 'px')
+    timeline.hidden = !sessions.active.motion || !!sessions.editor.settings.view
+    seek.max = String(sessions.active.cycleSeconds - Number(seek.step))
+    syncTime()
     button('undo').disabled = !sessions.editor.canUndo
     button('redo').disabled = !sessions.editor.canRedo
     const next = previewModeFor(sessions.active, sessions.editor.settings)
@@ -216,6 +242,13 @@ function start(initialPresets: readonly PresetDefinition[]) {
   }, { signal })
 
   play.addEventListener('click', () => playback(!playing), { signal })
+  seek.addEventListener('input', () => {
+    if (lost) return
+    playback(false)
+    sessions.editor.seek(seek.valueAsNumber)
+    syncTime()
+    planet.draw(sessions.editor.seconds)
+  }, { signal })
   document.addEventListener('visibilitychange', () => playback(playing), { signal })
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault()
@@ -281,6 +314,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
   planet.mount(pipelineFor(sessions.active, sessions.editor), sessions.active.cycleSeconds, sessions.editor)
   bindActivePreset()
   syncUI(true)
+  if (sessions.active.motion) button('tab-motion').click()
 
   window.pixelPlanets = {
     get activePresetId() { return sessions.active.id },

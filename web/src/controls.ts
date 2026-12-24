@@ -1,5 +1,5 @@
 import { defaultView, modelPixels, viewLimits } from './model/view.ts'
-import type { PresetSchema } from './presets/types.ts'
+import { defaultMotion, type PresetSchema } from './presets/types.ts'
 import { limits, paletteOf, setPalette, type Editor, type Settings } from './state.ts'
 import { notify } from './notice.ts'
 
@@ -147,9 +147,13 @@ export function bindControls(
   const viewSliders = document.getElementById('view-sliders')!
   viewSliders.replaceChildren()
   const viewTab = document.getElementById('tab-view')!
+  const motionTab = document.getElementById('tab-motion')!
   sync.push(state => {
     viewTab.hidden = !state.view
-    if (!state.view && viewTab.getAttribute('aria-selected') === 'true') document.getElementById('tab-basic')!.click()
+    motionTab.hidden = !!state.view || !schema.motion
+    if ([viewTab, motionTab].some(tab => tab.hidden && tab.getAttribute('aria-selected') === 'true')) {
+      document.getElementById('tab-basic')!.click()
+    }
     input('pixels').max = String(state.view ? modelPixels.max : limits.pixels.max)
   })
   const labels = { yaw: '方位角', pitch: '俯仰角', zoom: '缩放', relief: '地形起伏', ringTilt: '星环倾角' }
@@ -165,6 +169,44 @@ export function bindControls(
     if (state.view) state.view.rings = control.checked
   })
   sync.push(state => { document.getElementById('ring-tilt')!.hidden = !state.view?.rings })
+
+  const effects = document.getElementById('effects')!
+  effects.replaceChildren()
+  const motion = schema.motion
+  if (motion) {
+    document.getElementById('cycle-label')!.textContent = schema.cycleSeconds + ' 秒循环'
+    const note = document.getElementById('motion-note')!
+    bind(input('motion-enabled'), state => String(!!state.motion?.enabled), (state, control) => {
+      state.motion ??= defaultMotion(motion)
+      state.motion.enabled = control.checked
+    })
+    for (const [id, spec] of Object.entries(motion)) {
+      const row = document.createElement('div')
+      const toggle = document.createElement('input')
+      Object.assign(toggle, { type: 'checkbox', id: 'enable-' + id })
+      toggle.setAttribute('role', 'switch')
+      toggle.setAttribute('aria-label', '开启' + spec.label)
+      row.append(toggle)
+      effects.append(row)
+      bind(toggle, state => String(!!state.motion?.effects[id].enabled),
+        (state, control) => { if (state.motion) state.motion.effects[id].enabled = control.checked })
+      slider(row, 'effect-' + id, spec.label, spec,
+        state => state.motion?.effects[id].value ?? spec.default,
+        (state, value) => { if (state.motion) state.motion.effects[id].value = value }, spec.unit)
+      const range = input('effect-' + id)
+      sync.push(state => {
+        const reason = spec.unavailable?.(state)
+        toggle.disabled = !state.motion?.enabled || !!reason
+        range.disabled = toggle.disabled || !toggle.checked
+        row.title = reason ?? ''
+      })
+    }
+    sync.push(state => {
+      const reasons = new Set(Object.values(motion).map(spec => spec.unavailable?.(state)).filter(Boolean))
+      note.textContent = state.motion?.enabled ? [...reasons].join('，') : '当前为经典画面。开启动态生态后可调整各项效果。'
+      note.hidden = !note.textContent
+    })
+  }
 
   const seed = input('seed')
   Object.assign(seed, limits.seed)

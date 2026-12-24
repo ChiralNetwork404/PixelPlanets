@@ -4,6 +4,7 @@ import { CELESTIAL_GLSL } from './glsl/index.ts'
 import twilightCloudsSource from './glsl/twilight-clouds.glsl?raw'
 import twilightCompositeSource from './glsl/twilight-composite.glsl?raw'
 import twilightFieldSource from './glsl/twilight-field.glsl?raw'
+import twilightLifeSource from './glsl/twilight-life.glsl?raw'
 import { createNoAtmospherePreset } from './no-atmosphere.ts'
 import { createTwilightOceanPreset } from './twilight-ocean.ts'
 import type { PresetDefinition } from './types.ts'
@@ -16,6 +17,7 @@ export const twilightOceanPreset = {
     twilightCloudsSource,
     twilightCompositeSource,
     CELESTIAL_GLSL,
+    twilightLifeSource,
   ),
 }
 

@@ -1,7 +1,7 @@
 import { toRGBFloats } from '../palette.ts'
 import type { Settings } from '../state.ts'
 import { composeFragmentShader } from './glsl/compose.ts'
-import type { PresetDefinition, PresetSchema } from './types.ts'
+import type { MotionControls, PresetDefinition, PresetSchema, TimeFrame, UniformBag } from './types.ts'
 
 function hslHex(h: number, s: number, l: number): string {
   const hue = ((h % 1) + 1) % 1
@@ -57,13 +57,56 @@ function hasAtmosphere({ layers: { Atmosphere } }: Settings) {
   return Atmosphere.visible && Atmosphere.params.atmo_strength > 0
 }
 
+const surface = (s: Settings) => s.layers.Surface.visible ? undefined : '需要开启地表'
+const clouds = (s: Settings) => hasClouds(s) ? undefined : '需要开启云层并增加云量'
+const towns = (s: Settings) => surface(s) ?? (
+  !s.layers.Settlements.visible || !s.layers.Settlements.params.settlement_density ? '需要开启聚落并增加密度' :
+  s.pixels < 48 ? '分辨率至少需要 48 px' : undefined)
+const strength = { min: 1, max: 100, step: 1, unit: '%' }
+
+const motion: MotionControls = {
+  spin: { label: '自转', min: 1, max: 3, step: 1, default: 1, unit: ' 圈',
+    unavailable: s => surface(s) && !hasClouds(s) ? '需要地表或云层' : undefined },
+  tide: { label: '潮汐', ...strength, default: 36, unavailable: surface },
+  waves: { label: '波光浪花', ...strength, default: 70, unavailable: surface },
+  cyclone: { label: '气旋', ...strength, default: 85, unavailable: clouds },
+  lightning: { label: '云内闪电', ...strength, default: 65, unavailable: clouds },
+  aurora: { label: '极光', ...strength, default: 80,
+    unavailable: s => hasAtmosphere(s) ? undefined : '需要开启大气并增加强度' },
+  cities: { label: '内陆灯带', ...strength, default: 68, unavailable: towns },
+  ships: { label: '远洋船灯', ...strength, default: 78, unavailable: towns },
+}
+
+function living(s: Settings) {
+  return !s.view && !!s.motion?.enabled
+}
+
+function amount(s: Settings, key: string) {
+  const effect = s.motion?.effects[key]
+  if (!living(s) || !effect?.enabled || motion[key].unavailable?.(s)) return 0
+  return effect.value / (key === 'spin' ? 1 : 100)
+}
+
+// 每轮只允许整数圈，保证地表、气象、灯光在第 60 秒一起回到起点。
+function spin(uniforms: UniformBag, time: TimeFrame, settings: Settings) {
+  uniforms.u_rotation.value = settings.rotation * Math.PI / 180 + time.phase * amount(settings, 'spin')
+}
+
+function atlasWidth(pixels: number) {
+  return Math.max(128, Math.ceil(Math.PI * pixels / 16) * 16)
+}
+
 export const twilightOceanSchema: PresetSchema = {
   id: 'TwilightOcean',
   title: '暮潮星',
   subtitle: 'Twilight ocean',
   cycleSeconds: 60,
+  motion,
   previewMode(settings) {
     const { Surface, Clouds } = settings.layers
+    if (living(settings) && ['spin', 'tide', 'waves', 'lightning', 'aurora', 'ships'].some(key => amount(settings, key))) {
+      return 'animated'
+    }
     if (hasClouds(settings)) return Clouds.params.wind_speed > 0 ? 'animated' : 'static'
     // 聚落灯光必须附着在地表上。
     return Surface.visible || hasAtmosphere(settings) ? 'static' : 'empty'
@@ -126,6 +169,7 @@ export function createTwilightOceanPreset(
   cloudsShaderSource: string,
   compositeShaderSource: string,
   celestialLibrary: string,
+  lifeLibrary: string,
 ): PresetDefinition {
   const bodyLibrary = celestialLibrary + '\nconst float AXIAL_TILT = 0.24;\n'
 
@@ -139,29 +183,41 @@ export function createTwilightOceanPreset(
           target: 'u_field',
           precision: 'rgba16f',
           fragmentShader: composeFragmentShader(fieldShaderSource, bodyLibrary),
-          createUniforms: () => ({ u_land_scale: 3.2 }),
+          size(settings) {
+            const { pixels } = settings
+            if (!living(settings)) return [pixels, pixels]
+            const width = atlasWidth(pixels)
+            return [width, width / 2 + 1]
+          },
+          createUniforms: () => ({ u_land_scale: 3.2, u_living: false, u_lat_intervals: 1 }),
           configure(uniforms, settings) {
             uniforms.u_land_scale.value = settings.layers.Surface.params.land_scale
+            uniforms.u_living.value = living(settings)
+            uniforms.u_lat_intervals.value = atlasWidth(settings.pixels) / 2
           },
           enabled: settings => settings.layers.Surface.visible,
-          cacheKey: ({ seed, rotation, pixels, layers }) =>
-            [seed, rotation, pixels, layers.Surface.params.land_scale].join('/'),
+          cacheKey: s => [s.seed, living(s) ? 'atlas' : s.rotation, s.pixels, s.layers.Surface.params.land_scale].join('/'),
         },
         {
           name: 'twilight-clouds',
           target: 'u_clouds',
           precision: 'rgba16f',
           fragmentShader: composeFragmentShader(cloudsShaderSource, bodyLibrary),
-          createUniforms: () => ({ u_wind_speed: 0.8 }),
+          createUniforms: () => ({ u_wind_speed: 0.8, u_living: false, u_weather: false, u_cyclone: 0 }),
           configure(uniforms, settings) {
             uniforms.u_wind_speed.value = settings.layers.Clouds.params.wind_speed
+            uniforms.u_living.value = living(settings)
+            uniforms.u_weather.value = hasClouds(settings)
+            uniforms.u_cyclone.value = amount(settings, 'cyclone')
           },
-          enabled: hasClouds,
+          updateTime: spin,
+          enabled: s => hasClouds(s) || (living(s) && s.layers.Surface.visible),
         },
         {
           name: 'twilight-composite',
-          fragmentShader: composeFragmentShader(compositeShaderSource, celestialLibrary),
+          fragmentShader: composeFragmentShader(compositeShaderSource, bodyLibrary + lifeLibrary),
           createUniforms: () => ({
+            u_living: false, u_waves: 0, u_lightning: 0, u_aurora: 0, u_cities: 0, u_ships: 0,
             u_show_surface: true,
             u_show_settlements: true,
             u_show_clouds: true,
@@ -177,12 +233,15 @@ export function createTwilightOceanPreset(
           }),
           configure(uniforms, settings) {
             const { Surface, Settlements, Clouds, Atmosphere } = settings.layers
+            uniforms.u_living.value = living(settings)
+            for (const key of ['waves', 'lightning', 'aurora', 'cities', 'ships']) {
+              uniforms['u_' + key].value = amount(settings, key)
+            }
             uniforms.u_show_surface.value = Surface.visible
             uniforms.u_show_settlements.value = Surface.visible && Settlements.visible
             uniforms.u_show_clouds.value = hasClouds(settings)
             uniforms.u_show_atmo.value = hasAtmosphere(settings)
 
-            uniforms.u_sea_level.value = Surface.params.sea_level
             uniforms.u_settlement_density.value = Settlements.params.settlement_density
             uniforms.u_cloud_cover.value = Clouds.params.cloud_cover
             uniforms.u_atmo_strength.value = Atmosphere.params.atmo_strength
@@ -191,6 +250,11 @@ export function createTwilightOceanPreset(
             toRGBFloats(Settlements.colors, uniforms.u_settlement_colors.value as Float32Array)
             toRGBFloats(Clouds.colors, uniforms.u_cloud_colors.value as Float32Array)
             toRGBFloats(Atmosphere.colors, uniforms.u_atmo_colors.value as Float32Array)
+          },
+          updateTime(uniforms, time, settings) {
+            spin(uniforms, time, settings)
+            uniforms.u_sea_level.value = settings.layers.Surface.params.sea_level +
+              0.05 * amount(settings, 'tide') * Math.sin(2 * time.phase)
           },
         },
       ],

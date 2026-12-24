@@ -1,6 +1,6 @@
 import type { Layer } from '../../build/godot.ts'
 import type { ModelPipeline } from '../stage.ts'
-import type { Settings } from '../state.ts'
+import type { Motion, Settings } from '../state.ts'
 
 export type NumericRange = {
   min: number
@@ -30,11 +30,24 @@ export type LayerSchema = {
 
 export type PreviewMode = 'empty' | 'static' | 'animated'
 
+export type MotionControls = Record<string, ParamControl & {
+  default: number
+  unavailable?: (settings: Settings) => string | undefined
+}>
+
+export function defaultMotion(controls: MotionControls): Motion {
+  const effects = Object.fromEntries(Object.entries(controls).map(([id, spec]) =>
+    [id, { enabled: true, value: spec.default }]))
+  return { enabled: true, effects }
+}
+
 export type PresetSchema = {
   id: string
   title: string
   subtitle: string
   model?: ModelPipeline
+  /** 像素模式的可选动态效果。缺少 motion 的旧配方仍按经典画面绘制。 */
+  motion?: MotionControls
   /** 动画无缝循环周期（秒） */
   cycleSeconds: number
   /** 默认全局设置（不含 layers，layers 由 schema 自动汇总） */
@@ -77,12 +90,15 @@ export type UniformBag = Record<string, { value: unknown }>
 export type RenderPassSpec = {
   name: string
   /**
-   * 离屏输出采样名（如 'u_field'）。非末尾 Pass 必须提供唯一名称，渲染到同分辨率 NearestFilter 离屏缓冲
-   * 并自动作为同名 sampler2D 绑定到后续所有 Pass；末尾 Pass 必须省略 target 以直接绘制到透明画布。
+   * 离屏输出采样名（如 'u_field'）。非末尾 Pass 必须提供唯一名称，渲染到 NearestFilter 离屏缓冲
+   * 并自动作为同名 sampler2D 绑定到后续所有 Pass。可通过 size 单独指定纹理尺寸。
+   * 末尾 Pass 必须省略 target 以直接绘制到透明画布。
    */
   target?: string
   /** 离屏纹理精度：默认 'rgba8' 全设备兼容；'rgba16f' 在支持浮点帧缓冲扩展时启用半精度浮点 */
   precision?: 'rgba8' | 'rgba16f'
+  /** 不指定时使用输出图的正方形尺寸。 */
+  size?: (settings: Settings) => [width: number, height: number]
   fragmentShader: string
   createUniforms?: () => Record<string, unknown>
   configure?: (uniforms: UniformBag, settings: Settings) => void
@@ -159,6 +175,7 @@ export function defaultsFromSchema(schema: PresetSchema): Settings {
     light: [light[0], light[1]],
     dither,
     layers,
+    ...(schema.motion && { motion: defaultMotion(schema.motion) }),
   }
 }
 

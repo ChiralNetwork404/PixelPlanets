@@ -11,6 +11,15 @@
 
 [![暮潮星编辑器预览](web/docs/preview.png)](https://chiralnetwork404.github.io/PixelPlanets/)
 
+## 暮潮星 2D 动态生态
+
+选「暮潮星」并打开「动态」。默认每 60 秒自转一圈，云带随纬度漂移，夜侧的港灯、船灯和极光随之显现。拖动预览底部的时间轴会暂停在指定帧。可用[动态示例配方](web/docs/twilight-motion.json)从头体验。
+
+- 设为原速时，第 7.5 秒达到第一次涨潮峰值，22.5 秒落到低潮。关掉自转能更清楚地看见同一片海岸怎样进退。
+- 第 9 秒附近可看到夜云内部的闪电。关闭云层会同时隐藏气旋、闪电和云影。关掉聚落会隐藏港灯、内陆灯带和船灯。低于 48 px 时，内陆灯带和船灯自动隐藏。
+- 八项效果都有独立开关和滑块。关闭「动态生态」恢复经典画面，重新开启后保留之前的调节值。系统开启减少动态效果时初始画面暂停。
+- 预览左下角可切换星云、纯色、透明棋盘。棋盘在空间足够且浏览器支持 CSS `round()` 时按整数倍展示。背景只影响预览，不写入 PNG 或配方。
+
 ## 观察三维行星
 
 点预览区顶部的「模型 3D」，再打开右侧「视角」。也可以直接导入[带星环的暮潮星配方](web/docs/twilight-model.json)。拖动观察岛屿转到背面时的遮挡，把「地形起伏」调到零再调高，观察山脉如何改变球缘。无大气层行星的三维版使用球面陨石坑和凸起的坑缘，原 Godot 参考效果保留在 2D 模式。
@@ -37,7 +46,7 @@ npm ci
 npm run dev
 ```
 
-如果需要离线使用，可在 `web/` 下执行 `node build/offline.mjs`，用浏览器打开生成的 `test-results/PixelPlanets-3D.html`。离线版内嵌脚本、样式、字体和图标，不会修改发布目录。
+如果需要离线使用，可在 `web/` 下执行 `node build/offline.mjs`，用浏览器打开生成的 `test-results/PixelPlanets-3D.html`。执行 `node build/offline.mjs --twilight` 可生成直接打开暮潮星动态面板的 `test-results/PixelPlanets-Twilight.html`。离线版内嵌脚本、样式、星云背景、字体和图标，不会修改发布目录。
 
 打开终端输出的本地地址。编辑面板顶部可随时切换「无大气层行星」与「暮潮星」；点顶部「导入配方」可选择仓库内的 [web/docs/sunset.json](web/docs/sunset.json)（无大气层暖色示例）或 [web/docs/twilight-ocean.json](web/docs/twilight-ocean.json)（暮潮星示例），编辑器会先校验目标预设再自动切星并停在保存的那一帧，点击「播放」可继续动画。
 
@@ -46,13 +55,13 @@ npm run dev
 | 面板 | 操作 |
 | --- | --- |
 | 参数 | 顶部切换天体预设；设置种子、分辨率（2D 为 12 至 256 px，3D 为 12 至 512 px）、0 至 360° 旋转角、动画速度与抖动。在 2D 模式或 3D 调光工具下，拖动行星、按方向键或输入 X、Y 百分比调整光照，左上角为原点。 |
-| 图层 | 按当前预设独立显示或隐藏逻辑图层（例如暮潮星的地表、聚落、云层、大气；隐藏地表时聚落灯与云影同步隐藏，关闭云层时云影一并消失）。展开图层可调节海平面、陆块尺度、聚落密度、云量、风速等专属参数。地表关闭时暂时禁用聚落并保留原设置。关云、云量或风速为零时，暮潮星自动停止连续绘制。大气强度为零与关闭大气效果相同。 |
+| 图层 | 按当前预设独立显示或隐藏逻辑图层（例如暮潮星的地表、聚落、云层、大气；隐藏地表时聚落灯与云影同步隐藏，关闭云层时云影一并消失）。展开图层可调节海平面、陆块尺度、聚落密度、云量、风速等专属参数。地表关闭时暂时禁用聚落并保留原设置。没有可播放的效果且云层关闭、云量或风速为零时，暮潮星自动停止连续绘制。大气强度为零与关闭大气效果相同。 |
 | 配色 | 每个色位均标注语义角色（如深海、浅海、沙岸、高地、主港暖灯等）。点击色块打开取色器，或输入六位 HEX 色值。支持按预设美术规律随机配色、仅恢复颜色和批量导入导出。 |
 
 手动输入数字或色值后按回车或移开焦点确认。切换模式也可撤销。回到 2D 时分辨率最高为 256 px，未改动分辨率就切回 3D 会恢复之前的高清尺寸。每颗星独立维护各自的编辑状态与最多 60 步撤销 / 重做历史（`Ctrl / ⌘ + Z` 和 `Ctrl / ⌘ + Shift + Z`），切换星球不会丢失之前的编辑进度。连续拖动算一步。
 
 - **保存 PNG** 只导出透明背景上的行星，图片边长与像素分辨率一致。没有有效图层时不能保存，完全透明的帧也会被拦截。
-- **保存配方** 将预设标识、种子、角度、光照、播放速度、动画时间、各层参数、可见性和配色写入本地 JSON（上限 64 KiB）。像素模式保持第 1 版格式，模型模式使用第 2 版，增加相机、地形起伏与星环设置。导入跨预设配方时先完成全量校验，成功绘制首帧后才切换到对应天体。校验或着色器编译失败时保留当前画面和历史。
+- **保存配方** 将预设标识、种子、角度、光照、播放速度、动画时间、各层参数、可见性和配色写入本地 JSON（上限 64 KiB）。经典像素配方使用第 1 版，模型配方使用第 2 版。带动态设置的暮潮星使用第 3 版，包含效果开关和数值。导入第 1 版暮潮星配方会还原经典画面。导入跨预设配方时先完成全量校验，成功绘制首帧后才切换到对应天体。校验或着色器编译失败时保留当前画面和历史。
 - **导入 / 导出 HEX** 接受每行一个色值，也可用空格或逗号分隔，颜色总数与顺序随当前激活预设自动适配。
 
 ## 运行 Godot 原版
@@ -69,9 +78,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-- `npm test` 执行 28 项单元测试（覆盖 Godot 场景转换、GLSL 3 天体核心库展开、多通道离屏拓扑校验、双星会话隔离与跨预设配方校验）、TypeScript 严格类型检查并构建到 `web/dist/`。运行 `npm run preview` 可预览生产包。
+- `npm test` 执行 31 项单元测试（覆盖 Godot 场景转换、GLSL 3 天体核心库展开、多通道离屏拓扑校验、双星会话隔离与跨预设配方校验）、TypeScript 严格类型检查并构建到 `web/dist/`。运行 `npm run preview` 可预览生产包。
 - 本机已安装 Chrome 时可跳过 Chromium 下载。PowerShell 中先设置 `$env:BROWSER_CHANNEL = 'chrome'` 再运行浏览器测试。
-- 浏览器测试将「无大气层行星」导出的透明 PNG 与 Godot 的[默认画面](web/tests/no-atmosphere.png)和[编辑画面](web/tests/no-atmosphere-edited.png)逐像素比较，将「暮潮星」与[网页参考帧](web/tests/twilight-ocean.png)对照，并检查潮位与灯光、光照经过球心、60 秒循环相邻帧、12～256 px 透明轮廓、静态停绘、编译失败回退、两颗星的 WebGL 上下文恢复及窄屏布局。连续往返切星 10 次后检查几何体、纹理和程序计数。截图保存在 `web/test-results/`。
+- 浏览器测试将「无大气层行星」导出的透明 PNG 与 Godot 的[默认画面](web/tests/no-atmosphere.png)和[编辑画面](web/tests/no-atmosphere-edited.png)逐像素比较，将「暮潮星」与[经典参考帧](web/tests/twilight-ocean.png)和[动态参考帧](web/tests/twilight-motion.png)对照，并检查潮位与灯光、光照经过球心、60 秒循环相邻帧、12～256 px 透明轮廓、静态停绘、编译失败回退、两颗星的 WebGL 上下文恢复及窄屏布局。连续往返切星 10 次后检查几何体、纹理和程序计数。截图保存在 `web/test-results/`。
 - [三维浏览器测试](web/tests/model.mjs) 检查着色器失败回退、环绕撤销、地形改变轮廓、海平面和港灯、星环、缓存、视角配方、跨模式恢复与资源计数。直接解析下载的 GLB 文件，确认存在真实顶点位移和内嵌 PNG 纹理。
 - 图像对照允许 RGB 任一通道误差大于 1 的可见像素不超过全图的 1%。旧星透明度必须一致，新星的透明边界必须一致，半透明区域的 Alpha 值允许相差 1。
 
@@ -83,7 +92,7 @@ Vite 使用相对资源路径，支持 `/PixelPlanets/` 子目录。静态构建
 
 ## 项目结构与后续计划
 
-[场景转换](web/build/godot.ts) 在构建时编译 [NoAtmosphere.tscn](Planets/NoAtmosphere/NoAtmosphere.tscn)；[预设目录](web/src/presets/) 统一定义预设契约，包含 [GLSL 3 天体公共库](web/src/presets/glsl/celestial.glsl)（`pcg3d` 整数哈希、三维域扭曲噪声、解析球体求交、4×4 Bayer 抖动与 OKLab 插值）以及「暮潮星」的[静态地形与港口](web/src/presets/glsl/twilight-field.glsl)、[动态天气](web/src/presets/glsl/twilight-clouds.glsl)和[邻域合成](web/src/presets/glsl/twilight-composite.glsl)。[渲染器](web/src/planet.ts) 在同一 `WebGLRenderer` 上支持传统叠层、离屏多通道与[透视网格](web/src/model/globe.ts)三条路径，[会话状态](web/src/state.ts)、[面板控件](web/src/controls.ts)、[配色](web/src/palette.ts)与[跨星配方校验](web/src/recipe.ts)均可独立测试。浏览器运行依赖只有 Three.js。
+[场景转换](web/build/godot.ts) 在构建时编译 [NoAtmosphere.tscn](Planets/NoAtmosphere/NoAtmosphere.tscn)；[预设目录](web/src/presets/) 统一定义预设契约，包含 [GLSL 3 天体公共库](web/src/presets/glsl/celestial.glsl)（`pcg3d` 整数哈希、三维域扭曲噪声、解析球体求交、4×4 Bayer 抖动与 OKLab 插值）以及「暮潮星」的[静态地形与港口](web/src/presets/glsl/twilight-field.glsl)、[动态天气与地表投影](web/src/presets/glsl/twilight-clouds.glsl)、[海浪、灯光与极光](web/src/presets/glsl/twilight-life.glsl)和[邻域合成](web/src/presets/glsl/twilight-composite.glsl)。[渲染器](web/src/planet.ts) 在同一 `WebGLRenderer` 上支持传统叠层、离屏多通道与[透视网格](web/src/model/globe.ts)三条路径，[会话状态](web/src/state.ts)、[面板控件](web/src/controls.ts)、[配色](web/src/palette.ts)与[跨星配方校验](web/src/recipe.ts)均可独立测试。浏览器运行依赖只有 Three.js。
 
 详见 [开发计划与验收方法](ROADMAP.zh-CN.md) 和 [更新记录](CHANGELOG.zh-CN.md)。
 

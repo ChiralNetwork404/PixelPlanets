@@ -22,7 +22,8 @@ const celestialLib = read('web/src/presets/glsl/celestial.glsl')
 const twilightFieldLib = read('web/src/presets/glsl/twilight-field.glsl')
 const twilightCloudsLib = read('web/src/presets/glsl/twilight-clouds.glsl')
 const twilightCompositeLib = read('web/src/presets/glsl/twilight-composite.glsl')
-const twilight = createTwilightOceanPreset(twilightFieldLib, twilightCloudsLib, twilightCompositeLib, celestialLib)
+const twilightLifeLib = read('web/src/presets/glsl/twilight-life.glsl')
+const twilight = createTwilightOceanPreset(twilightFieldLib, twilightCloudsLib, twilightCompositeLib, celestialLib, twilightLifeLib)
 
 test('GLSL 3 天体公共库与暮潮星三阶段着色器干净展开，smoothstep 常量边界严格递增', () => {
   assert.ok(twilight.pipeline.kind === 'multipass')
@@ -55,8 +56,9 @@ test('GLSL 3 天体公共库与暮潮星三阶段着色器干净展开，smooths
   }
 })
 
-test('聚落依赖地表，云量、风速和大气强度决定预览是否为空或需要播放', () => {
+test('经典画面中聚落依赖地表，云量、风速和大气强度决定预览是否为空或需要播放', () => {
   const state = defaultsFromSchema(twilight)
+  delete state.motion
   const mode = () => previewModeFor(twilight, state)
   const { Surface, Settlements, Clouds, Atmosphere } = state.layers
   assert.equal(mode(), 'animated')
@@ -82,10 +84,11 @@ test('聚落依赖地表，云量、风速和大气强度决定预览是否为�
   assert.equal(previewModeFor(noAtmosphereSchema, legacy), 'empty')
 })
 
-test('地形缓存只随种子、分辨率、角度与陆块尺度失效，天气独立更新', () => {
+test('经典画面地形缓存只随种子、分辨率、角度与陆块尺度失效，天气独立更新', () => {
   assert.ok(twilight.pipeline.kind === 'multipass')
   const [terrain, weather, composite] = twilight.pipeline.passes
   const base = defaultsFromSchema(twilight)
+  delete base.motion
   const key = terrain.cacheKey!
   assert.equal(weather.cacheKey, undefined)
   assert.equal(composite.cacheKey, undefined)
@@ -214,4 +217,100 @@ test('跨预设配方校验覆盖 sunset.json 与 twilight-ocean.json，损坏�
   assert.equal(sessions.applyRecipe(decodedTwilight), true)
   assert.equal(sessions.active.id, 'TwilightOcean')
   assert.equal(sessions.editor.seconds, 14.5)
+})
+
+test('动态暮潮星缓存整球经纬图，自转和潮汐只更新投影或合成', () => {
+  assert.ok(twilight.pipeline.kind === 'multipass')
+  const [terrain, projection, composite] = twilight.pipeline.passes
+  const base = defaultsFromSchema(twilight)
+  const edited = structuredClone(base)
+  assert.ok(edited.motion?.enabled)
+  assert.deepEqual(terrain.size!(base), [512, 257])
+  edited.rotation = 90
+  edited.motion.effects.spin.value = 3
+  edited.motion.effects.tide.value = 100
+  edited.layers.Clouds.visible = false
+  assert.ok(projection.enabled!(edited))
+  assert.equal(terrain.cacheKey!(base), terrain.cacheKey!(edited))
+  const frame = { seconds: 7.5, cycleSeconds: 60, progress: 1 / 8, phase: Math.PI / 4 }
+  const uniforms = { u_rotation: { value: 0 }, u_sea_level: { value: 0 } }
+  projection.updateTime!(uniforms, frame, edited)
+  assert.equal(uniforms.u_rotation.value, Math.PI * 1.25)
+  composite.updateTime!(uniforms, frame, edited)
+  assert.equal(uniforms.u_rotation.value, Math.PI * 1.25)
+  assert.equal(uniforms.u_sea_level.value, 0.55)
+  edited.motion.enabled = false
+  assert.notEqual(terrain.cacheKey!(base), terrain.cacheKey!(edited))
+  assert.deepEqual(terrain.size!(edited), [160, 160])
+  assert.equal(projection.enabled!(edited), false)
+  composite.updateTime!(uniforms, frame, edited)
+  assert.equal(uniforms.u_sea_level.value, 0.5)
+})
+
+test('动态效果遵守图层依赖，禁用动态源时停止播放，时间轴不挤占编辑历史', () => {
+  const { editor } = createSessionManager([twilight])
+  const state = editor.settings
+  const mode = () => previewModeFor(twilight, state)
+  const { Surface, Clouds, Settlements, Atmosphere } = state.layers
+  const effects = state.motion!.effects
+  Clouds.params.wind_speed = 0
+  for (const effect of Object.values(effects)) effect.enabled = false
+  assert.equal(mode(), 'static')
+  for (const name of ['spin', 'waves', 'tide', 'ships', 'aurora', 'lightning']) {
+    effects[name].enabled = true
+    assert.equal(mode(), 'animated', name)
+    effects[name].enabled = false
+  }
+  effects.ships.enabled = effects.aurora.enabled = effects.lightning.enabled = true
+  Settlements.visible = false
+  Atmosphere.params.atmo_strength = 0
+  Clouds.params.cloud_cover = 0
+  assert.equal(mode(), 'static')
+  Settlements.visible = true
+  assert.equal(mode(), 'animated')
+  state.pixels = 32
+  assert.equal(mode(), 'static')
+  Surface.visible = false
+  assert.equal(mode(), 'empty')
+  editor.seek(75.5)
+  assert.equal(editor.seconds, 15.5)
+  assert.equal(editor.canUndo, false)
+  editor.edit(s => { s.motion!.effects.spin.enabled = true })
+  editor.seek(30)
+  editor.undo()
+  assert.equal(editor.seconds, 15.5)
+  assert.equal(editor.settings.motion!.effects.spin.enabled, false)
+})
+
+test('第 3 版配方校验动态开关、参数范围和步长，保留第 1、2 版格式', () => {
+  const base = defaultsFromSchema(twilight)
+  base.motion!.effects.waves.enabled = false
+  base.motion!.effects.waves.value = 43
+  const encode = () => encodeRecipe(base, 12.25, twilight.id)
+  const decode = (data: unknown) => decodePresetRecipe(JSON.stringify(data), [twilight, noAtmosphereSchema])
+  const recipe = JSON.parse(encode())
+  assert.equal(recipe.version, 3)
+  assert.deepEqual(decode(recipe), { presetId: twilight.id, settings: base, seconds: 12.25 })
+  assert.throws(() => decode({ ...recipe, preset: noAtmosphereSchema.id }), /不支持像素动态/)
+  assert.throws(() => decode({ ...recipe, version: 1 }), /字段/)
+  for (const value of [0, 4, 1.5, '1', null]) {
+    const bad = structuredClone(recipe)
+    bad.settings.motion.effects.spin.value = value
+    assert.throws(() => decode(bad), /自转/)
+  }
+  const bad = structuredClone(recipe)
+  bad.settings.motion.enabled = 1
+  assert.throws(() => decode(bad), /开关/)
+  bad.settings.motion.enabled = false
+  bad.settings.motion.effects.ships.enabled = 'no'
+  assert.throws(() => decode(bad), /船灯/)
+  delete bad.settings.motion.effects.ships
+  assert.throws(() => decode(bad), /字段/)
+  const camera = JSON.parse(read('web/docs/twilight-model.json')).settings.view
+  const model = JSON.parse(encodeRecipe({ ...base, view: camera }, 0, twilight.id))
+  assert.equal(model.version, 2)
+  assert.equal(model.settings.motion, undefined)
+  assert.equal(base.motion!.effects.waves.value, 43)
+  delete base.motion
+  assert.equal(JSON.parse(encode()).version, 1)
 })

@@ -17,6 +17,7 @@ const preset: PresetSchema = {
 
 test('三维配方严格校验视角与分辨率，旧配方保持第 1 版', () => {
   const pixel = defaultsFromSchema(preset)
+  delete pixel.motion // 经典像素配方
   const model = { ...pixel, pixels: 512, view: { ...defaultView, yaw: 359, pitch: -90 } }
   const text = encodeRecipe(model, 15.5, preset.id)
   const recipe = JSON.parse(text)

@@ -1,0 +1,99 @@
+{
+  "version": 3,
+  "preset": "TwilightOcean",
+  "seconds": 0,
+  "settings": {
+    "seed": 731,
+    "pixels": 160,
+    "speed": 1,
+    "rotation": 0,
+    "light": [
+      0.28,
+      0.32
+    ],
+    "dither": true,
+    "layers": {
+      "Surface": {
+        "visible": true,
+        "colors": [
+          "#10254a",
+          "#2c93a3",
+          "#e2c792",
+          "#4d8859"
+        ],
+        "params": {
+          "sea_level": 0.5,
+          "land_scale": 3.2
+        }
+      },
+      "Settlements": {
+        "visible": true,
+        "colors": [
+          "#ffd27d",
+          "#ff965b"
+        ],
+        "params": {
+          "settlement_density": 0.62
+        }
+      },
+      "Clouds": {
+        "visible": true,
+        "colors": [
+          "#f4efe4",
+          "#5c628f"
+        ],
+        "params": {
+          "cloud_cover": 0.46,
+          "wind_speed": 0.8
+        }
+      },
+      "Atmosphere": {
+        "visible": true,
+        "colors": [
+          "#72e8ff",
+          "#1e1945"
+        ],
+        "params": {
+          "atmo_strength": 0.72
+        }
+      }
+    },
+    "motion": {
+      "enabled": true,
+      "effects": {
+        "spin": {
+          "enabled": true,
+          "value": 1
+        },
+        "tide": {
+          "enabled": true,
+          "value": 36
+        },
+        "waves": {
+          "enabled": true,
+          "value": 70
+        },
+        "cyclone": {
+          "enabled": true,
+          "value": 85
+        },
+        "lightning": {
+          "enabled": true,
+          "value": 65
+        },
+        "aurora": {
+          "enabled": true,
+          "value": 80
+        },
+        "cities": {
+          "enabled": true,
+          "value": 68
+        },
+        "ships": {
+          "enabled": true,
+          "value": 78
+        }
+      }
+    }
+  }
+}

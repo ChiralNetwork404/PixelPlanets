@@ -1,3 +1,4 @@
+import { testMotion } from './motion.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { changedPixels, checkContextRestore, importRecipe } from './browser-helpers.mjs'
@@ -31,12 +32,14 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
       ].every(offset => px[offset + 3] === 0)
 
       let visiblePixels = 0
+      const colors = new Set()
       let warmLampPixels = 0
       let sunlitOceanOrLandHash = 0
       for (let y = 0; y < c.height; y++) {
         for (let x = 0; x < c.width; x++) {
           const i = (y * c.width + x) * 4
           const r = px[i], g = px[i + 1], b = px[i + 2], a = px[i + 3]
+          colors.add((r << 16) | (g << 8) | b)
           if (a > 0) visiblePixels++
           // 夜侧深处港口暖灯（严格取右下深夜新月区 x+y > 1.35*W，此处无任何受光沙岸，只有点亮的港口才具高暖色亮度）
           if (a === 255 && x + y > c.width * 1.35 && r > 180 && g > 110 && r > b + 65) {
@@ -53,6 +56,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
         height: c.height,
         cornersTransparent,
         visiblePixels,
+        colorCount: colors.size,
         warmLampPixels,
         sunlitOceanOrLandHash,
       }
@@ -148,6 +152,17 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   assert.ok(await field('#undo').isDisabled(), '失败的跨星配方不能写入目标星的历史')
   assert.deepEqual(errors, [])
 
+  await testMotion(page, savePNG, inspectPNG, compareReference)
+
+  // 新建暮潮星启用动态生态。经典开关仍需逐像素通过历史参考帧及以下所有回归。
+  const classic = async () => {
+    const selected = await field('[role=tab][aria-selected=true]').getAttribute('id')
+    await click('#reset-settings')
+    await click('#tab-motion')
+    await field('#motion-enabled').uncheck()
+    await click('#' + selected)
+  }
+  await classic()
   const twilightDefault = await savePNG()
   await compareReference(twilightDefault, 'twilight-ocean.png')
   await checkContextRestore(page, savePNG, twilightDefault)
@@ -174,7 +189,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   await field('#clouds').check()
   await page.waitForFunction(n => window.draws > n + 2, stopped)
   await click('#play')
-  await click('#reset-settings')
+  await classic()
 
   // --- 阶段 1：海岸与潮位联动夜灯 ---
   await field('#clouds').uncheck()
@@ -213,7 +228,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   )
 
   // --- 阶段 2：地形零漂移、60 秒循环零跳帧、图层显隐耦合与多尺寸轮廓 ---
-  await click('#reset-settings')
+  await classic()
   assert.equal(await savePNG(), twilightDefault)
 
   async function downloadRecipe() {
@@ -287,7 +302,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   assert.equal(await savePNG(), staticAt0, '固定视角下地形与港湾夜灯不随时间漂移')
 
   // 全部图层关闭时触发空画面保护；仅开启大气时仍可绘制球缘
-  await click('#reset-settings')
+  await classic()
   await click('#tab-layers')
   await field('#surface').uncheck()
   await field('#clouds').uncheck()
@@ -308,7 +323,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   assert.ok(await field('#empty').isVisible())
 
   // 检查 12、100、160、256 px 下的轮廓完整性与四角严格透明
-  await click('#reset-settings')
+  await classic()
   await click('#tab-basic')
   for (const res of [12, 100, 160, 256]) {
     await field('#pixels').fill(String(res))
@@ -321,7 +336,7 @@ export async function testTwilightOcean(page, savePNG, originalNoAtmospherePNG, 
   }
 
   // --- 阶段 3：10 色语义调色板、跨星配方往返、历史隔离与 10 次切星资源计数检查 ---
-  await click('#reset-settings')
+  await classic()
   await click('#tab-palette')
   assert.equal(await field('.swatch-label').count(), 10)
   await click('#random-colors')

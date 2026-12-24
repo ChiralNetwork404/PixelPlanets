@@ -195,8 +195,9 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
         const { pixels, seed, rotation, light, dither } = settings
         ensureCanvasSize(pixels)
         for (const pass of compiled) {
-          if (pass.renderTarget && (pass.renderTarget.width !== pixels || pass.renderTarget.height !== pixels)) {
-            pass.renderTarget.setSize(pixels, pixels)
+          const [width, height] = pass.spec.size?.(settings) ?? [pixels, pixels]
+          if (pass.renderTarget && (pass.renderTarget.width !== width || pass.renderTarget.height !== height)) {
+            pass.renderTarget.setSize(width, height)
             pass.clearedWhileDisabled = false
             pass.renderedKey = undefined
           }

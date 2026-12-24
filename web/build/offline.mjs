@@ -24,5 +24,8 @@ const html = files.find(file => file.fileName === 'index.html').source
   .replace(/<link rel="stylesheet"[^>]*>/, () => '<style>' + styles[0].source + '</style>')
 if (!html.includes(script) || !html.includes(styles[0].source)) throw new Error('内联脚本或样式失败。')
 await mkdir('test-results', { recursive: true })
-await writeFile('test-results/PixelPlanets-3D.html', html + '\n<!--\n' + licenses + '\n-->\n')
-console.log('离线编辑器已写入 test-results/PixelPlanets-3D.html')
+const twilight = process.argv.includes('--twilight')
+const path = 'test-results/' + (twilight ? 'PixelPlanets-Twilight.html' : 'PixelPlanets-3D.html')
+const page = twilight ? html.replace('<body>', '<body data-initial-preset="TwilightOcean">') : html
+await writeFile(path, page + '\n<!--\n' + licenses + '\n-->\n')
+console.log('离线编辑器已写入', path)

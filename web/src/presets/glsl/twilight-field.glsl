@@ -1,5 +1,5 @@
 // 暮潮星 (TwilightOcean) · 静态地形与港口，可在云层运动期间复用
-// 输出至同分辨率 NearestFilter 离屏缓冲 u_field (RGBA16F / RGBA8 归一化 [0, 1])：
+// 经典画面输出同分辨率半球，动态画面缓存完整经纬图，两者共享高度和聚落函数。
 //   R: 连续三维海陆地形高度 h（海洋占主导，群岛与低洼地峡分明，静态不随时间漂移）
 //   G: 锚定在基准海岸带的港口聚落潜质分数 g（2~3px 港湾灯群 + 1px 零星灯火）
 //   A: 球面可见半球法线深度 nView.z（球外为 0.0）
@@ -10,12 +10,20 @@ uniform float u_pixels;
 uniform uint u_seed;
 uniform float u_rotation;
 uniform float u_land_scale;
+#ifndef PLANET_ATLAS
+uniform bool u_living;
+uniform float u_lat_intervals;
+#endif
 
 const float BASE_SEA_LEVEL = 0.50;
 
 // 屏幕半球与三维模型共用同一套海拔、港口采样函数。局部坐标 Y 向下。
 vec2 twilightField(vec3 nBody) {
   int terrainOctaves = u_pixels < 28.0 ? 3 : (u_pixels < 72.0 ? 4 : 5);
+#ifndef PLANET_ATLAS
+  // 避免小于一个输出像素的碎岛和地形在自转中闪烁。
+  if (u_living) terrainOctaves = u_pixels < 50.0 ? 2 : (u_pixels < 128.0 ? 3 : 4);
+#endif
 
   // 1. 海洋主导的群岛与海沟高度场：压低海盆基底，突出弧形群岛与易被涨潮切断的低洼地峡
   vec3 offTerrain = seedOffset3(u_seed, 1u);
@@ -26,6 +34,9 @@ vec2 twilightField(vec3 nBody) {
   float arcChains = pow(clamp(arc, 0.0, 1.0), 1.45);
   float fjord = fbm3d(nBody * (u_land_scale * 2.90) + offTerrain * 0.5, max(terrainOctaves - 2, 2), 2.05, 0.5, u_seed + 149u);
   float detailWeight = u_pixels < 24.0 ? 0.03 : 0.13;
+#ifndef PLANET_ATLAS
+  if (u_living) detailWeight = 0.124;
+#endif
   float h = clamp(basinShaped * 0.58 + arcChains * 0.36 + fjord * detailWeight - 0.015, 0.0, 1.0);
 
   // 2. 沿岸港口聚落潜质：锚定在固定地质基准海岸带 [0.47, 0.63]，涨潮淹没判定留给 Pass 2
@@ -52,17 +63,25 @@ vec2 twilightField(vec3 nBody) {
 
 #ifndef PLANET_ATLAS
 void main() {
-  vec2 pUv = pixelCenterUv(vUv, u_pixels);
-  float bodyRadius = adaptiveBodyRadius(u_pixels, 1.5);
-  vec3 nView;
-  float radialRatio;
-  if (!intersectPlanetSphere(pUv, bodyRadius, nView, radialRatio)) {
-    fragColor = vec4(0.0);
-    return;
+  vec3 nBody;
+  float visibility = 1.0;
+  if (u_living) {
+    // 逐行包含南北极，横向首尾不重复。这里和投影通道都按 FBO 行号寻址。
+    float lat = ((gl_FragCoord.y - 0.5) / u_lat_intervals - 0.5) * PP_PI;
+    float lon = (vUv.x - 0.5) * PP_TAU;
+    nBody = vec3(sin(lon) * cos(lat), sin(lat), cos(lon) * cos(lat));
+  } else {
+    vec2 pUv = pixelCenterUv(vUv, u_pixels);
+    float bodyRadius = adaptiveBodyRadius(u_pixels, 1.5);
+    vec3 nView;
+    float radialRatio;
+    if (!intersectPlanetSphere(pUv, bodyRadius, nView, radialRatio)) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    nBody = rotatePlanetBody(nView, u_rotation, AXIAL_TILT);
+    visibility = max(nView.z, 0.008);
   }
-
-  // 真三维经度自转 + 轴倾角：旋转角度时群岛真实绕向星球背面，跨经线零接缝
-  vec3 nBody = rotatePlanetBody(nView, u_rotation, AXIAL_TILT);
-  fragColor = vec4(twilightField(nBody), 0.0, max(nView.z, 0.008));
+  fragColor = vec4(twilightField(nBody), 0.0, visibility);
 }
 #endif

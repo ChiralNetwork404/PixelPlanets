@@ -1,6 +1,6 @@
 import { modelPixels, viewLimits, type ModelView } from './model/view.ts'
-import type { ParamControl, PresetSchema } from './presets/types.ts'
-import { layerControls, limits, type Settings } from './state.ts'
+import type { MotionControls, ParamControl, PresetSchema } from './presets/types.ts'
+import { layerControls, limits, type Motion, type Settings } from './state.ts'
 
 const defaultPreset = 'NoAtmosphere'
 const timeRange = { min: 0, max: 1e9 }
@@ -32,7 +32,10 @@ function numeric(value: unknown, label: string, range: { min: number; max: numbe
 
 export function encodeRecipe(settings: Settings, seconds: number, preset: string = defaultPreset): string {
   numeric(seconds, '动画时间（秒）', timeRange)
-  return JSON.stringify({ version: settings.view ? 2 : 1, preset, seconds, settings }, null, 2)
+  // 切到模型时会话保留像素参数，模型文件仍严格遵循第 2 版格式。
+  const version = settings.view ? 2 : settings.motion ? 3 : 1
+  const payload = settings.view ? { ...settings, motion: undefined } : settings
+  return JSON.stringify({ version, preset, seconds, settings: payload }, null, 2)
 }
 
 function parseJsonEnvelope(text: string) {
@@ -43,8 +46,21 @@ function parseJsonEnvelope(text: string) {
     throw new Error('无法解析配方，请选择有效的 JSON 文件。')
   }
   const recipe = fields(data, ['version', 'preset', 'seconds', 'settings'], '配方')
-  if (recipe.version !== 1 && recipe.version !== 2) throw new Error('不支持此配方版本，请使用第 1 或第 2 版配方。')
+  if (recipe.version !== 1 && recipe.version !== 2 && recipe.version !== 3) throw new Error('不支持此配方版本，请使用第 1 至 3 版配方。')
   return recipe
+}
+
+function validateMotion(raw: unknown, specs: MotionControls): Motion {
+  const motion = fields(raw, ['enabled', 'effects'], '动态设置')
+  if (typeof motion.enabled !== 'boolean') throw new Error('动态开关必须是布尔值。')
+  const source = fields(motion.effects, Object.keys(specs), '动态效果')
+  const effects: Motion['effects'] = {}
+  for (const [id, spec] of Object.entries(specs)) {
+    const item = fields(source[id], ['enabled', 'value'], spec.label)
+    if (typeof item.enabled !== 'boolean') throw new Error(spec.label + '开关必须是布尔值。')
+    effects[id] = { enabled: item.enabled, value: numeric(item.value, spec.label, spec) }
+  }
+  return { enabled: motion.enabled, effects }
 }
 
 type LayerValidationSpec = {
@@ -58,10 +74,12 @@ function validateSettingsPayload(
   rawSeconds: unknown,
   layerSpecs: readonly LayerValidationSpec[],
   model = false,
+  motion?: MotionControls,
 ): { settings: Settings; seconds: number } {
   const seconds = numeric(rawSeconds, '动画时间（秒）', timeRange)
   const keys = ['seed', 'pixels', 'speed', 'rotation', 'light', 'dither', 'layers']
   if (model) keys.push('view')
+  if (motion) keys.push('motion')
   const input = fields(rawSettings, keys, '行星设置')
   let view: ModelView | undefined
   if (model) {
@@ -114,6 +132,7 @@ function validateSettingsPayload(
       light: [numeric(input.light[0], '光照横坐标', lightRange), numeric(input.light[1], '光照纵坐标', lightRange)],
       dither: input.dither,
       layers,
+      ...(motion && { motion: validateMotion(input.motion, motion) }),
       ...(view && { view }),
     },
   }
@@ -161,6 +180,8 @@ export function decodePresetRecipe(
   }))
   const model = recipe.version === 2
   if (model && !target.model) throw new Error('此预设不支持三维视图。')
-  const { settings, seconds } = validateSettingsPayload(recipe.settings, recipe.seconds, layerSpecs, model)
+  const motion = recipe.version === 3 ? target.motion : undefined
+  if (recipe.version === 3 && !motion) throw new Error('此预设不支持像素动态效果。')
+  const { settings, seconds } = validateSettingsPayload(recipe.settings, recipe.seconds, layerSpecs, model, motion)
   return { presetId: target.id, settings, seconds }
 }

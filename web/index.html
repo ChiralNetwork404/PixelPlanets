@@ -25,7 +25,7 @@
       </div>
     </header>
     <main>
-      <section class="preview" aria-label="行星预览">
+      <section class="preview" aria-label="行星预览" data-sky="nebula">
         <div class="status"><i></i><span id="status">正在初始化</span></div>
         <div class="modes" role="group" aria-label="视图模式" hidden>
           <button type="button" id="mode-pixel" aria-pressed="true">
@@ -47,10 +47,25 @@
         <p class="error" role="alert" hidden>无法初始化 WebGL 2，请检查浏览器是否支持硬件加速。</p>
         <p id="empty" role="status" hidden>画面为空，请开启图层或调整强度。</p>
         <div class="toolbar">
+          <div id="backgrounds" role="group" aria-label="预览背景，不影响导出">
+            <button type="button" data-sky="nebula" aria-label="星云背景" title="星云背景" aria-pressed="true">
+              <svg viewBox="0 0 24 24"><path d="m10 5 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v6m-3-3h6M19 18v3m-1.5-1.5h3"/></svg>
+            </button>
+            <button type="button" data-sky="dark" aria-label="纯色背景" title="纯色背景" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M19.5 15.5A9 9 0 0 1 8.5 4.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+            </button>
+            <button type="button" data-sky="grid" aria-label="透明棋盘" title="透明棋盘 · 优先整数倍预览" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path fill="currentColor" stroke="none" d="M3 3h9v9H3zM12 12h9v9h-9z"/></svg>
+            </button>
+          </div>
           <span class="hint">
             <svg viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="7"/><path d="M12 6v4"/></svg>
             拖动调整光照
           </span>
+          <div id="timeline" hidden>
+            <input id="seek" type="range" aria-label="动画时间（秒）" min="0" max="59.99" step="0.01" value="0">
+            <output for="seek" id="elapsed" aria-live="off">0.0 s</output>
+          </div>
           <div class="tools" id="tools" role="group" aria-label="拖动工具" hidden>
             <button type="button" id="orbit" aria-pressed="true" aria-label="拖动环绕" title="拖动环绕，滚轮或双指缩放">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-30 12 12)"/></svg><span>环绕</span>
@@ -91,6 +106,9 @@
           <button type="button" role="tab" id="tab-palette" aria-controls="palette" aria-selected="false" tabindex="-1">
             <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-3c-1-2 0-4 2-4h2a4 4 0 0 0 4-4c0-5-5-9-10-9Z"/><path stroke-width="3" d="M7 12h.01M10 7h.01M16 8h.01"/></svg>配色
           </button>
+          <button type="button" role="tab" id="tab-motion" aria-controls="motion" aria-selected="false" tabindex="-1" hidden>
+            <svg viewBox="0 0 24 24"><path d="M2 9h13a3 3 0 1 0-3-3M5 13h14a2 2 0 1 0-2-2M2 17h11a2.5 2.5 0 1 1-2.5 2.5"/></svg>动态
+          </button>
           <button type="button" role="tab" id="tab-view" aria-controls="view" aria-selected="false" tabindex="-1" hidden>
             <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12z"/><circle cx="12" cy="12" r="3"/></svg>视角
           </button>
@@ -123,6 +141,13 @@
             <button type="button" id="reset-colors">恢复配色</button>
           </div>
           <button type="button" id="edit-hex">导入 / 导出 HEX</button>
+        </section>
+        <section role="tabpanel" aria-labelledby="tab-motion" id="motion" hidden>
+          <label class="motion-master">动态生态 <span id="cycle-label"></span>
+            <input type="checkbox" id="motion-enabled" role="switch" aria-label="动态生态" title="关闭后恢复经典画面">
+          </label>
+          <div id="effects"></div>
+          <p id="motion-note" hidden></p>
         </section>
         <section role="tabpanel" aria-labelledby="tab-view" id="view" hidden>
           <div id="view-sliders"></div>
