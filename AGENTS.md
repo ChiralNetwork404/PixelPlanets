@@ -2,7 +2,7 @@
 
 更新于 2026-12-24。本文面向接手本仓库的 AI 和开发者。
 
-**当前状态：已完成底层多通道像素渲染升级与第二颗原创复杂行星「暮潮星」（`TwilightOcean`），原版「无大气层行星」（`NoAtmosphere`）保持 100% 兼容与 Godot 逐像素对照通过。**
+**当前状态：已完成底层多通道像素渲染升级与第二颗原创复杂行星「暮潮星」（`TwilightOcean`），原版「无大气层行星」（`NoAtmosphere`）在项目规定的误差范围内通过 Godot 参考图对照。**
 
 ## 接手时先确认什么
 
@@ -12,7 +12,7 @@
 | 原版基线 | 直接 Fork 自 [Deep-Fold/PixelPlanets](https://github.com/Deep-Fold/PixelPlanets/tree/8ec6ee305527946ae415f4e7875587c974add273)。根目录 Godot 工程保持原样未改动 |
 | 两个入口 | 根目录的 [project.godot](project.godot) 用 Godot 4.2.1 打开，保留 12 种预设。网页代码和 npm 命令都在 [web/](web/) 下 |
 | 已弃用的路线 | 早期参考过 Timur310 版，仓库已重新从 Deep-Fold 建立。旧 `master`、`dat.gui`、`out.js`、旧版新增行星及部署说明均不适用于当前分支 |
-| 发布状态 | [GitHub Actions](.github/workflows/check-web.yml) 运行构建和测试。本地预览地址只在本机服务运行期间有效 |
+| 发布状态 | [GitHub Actions](.github/workflows/check-web.yml) 运行构建和测试。推送到 `main` 或在该分支手动运行时，检查通过后发布 `web/dist/` 到 [GitHub Pages](https://chiralnetwork404.github.io/PixelPlanets/) |
 
 在仓库根目录检查分支、工作区和最近提交，保留现有未提交改动。若当前提交更新，请以实际代码和用户最新指示为准。
 
@@ -34,23 +34,23 @@ npm run dev
 2. **跑通一颗星球与单星编辑器。** [`83c4f45`](https://github.com/ChiralNetwork404/PixelPlanets/commit/83c4f45d44960384c32ebb658fa07e51fe79f36a) 与 [`1d9cb87`](https://github.com/ChiralNetwork404/PixelPlanets/commit/1d9cb870c5072c92a6e3d0e0a7afd7dbd643b3ca) 建立 Vite + Three.js 构建测试链路，完成图层参数、旋转光照、配色、HEX 交换、60 步撤销重做、JSON 配方与两张 Godot 参考图对照。
 3. **升级多通道像素渲染底层并交付原创行星「暮潮星」。**
    - 建立 [GLSL 3 天体公共库](web/src/presets/glsl/celestial.glsl)（32 位 `pcg3d` 整数哈希、$C^2$ 三维球面梯度/脊状/域扭曲噪声、闭合圆周相位 `loopOffset3`、自适应球外包络求交 `adaptiveBodyRadius`、4×4 Bayer 有序抖动、OKLab 感知色相插值 `mixOklab` 及离屏整像素邻域读取 `fetchField`）。
-   - 升级 [planet.ts](web/src/planet.ts) 在单一 `WebGLRenderer` 上同时支持传统叠层（`layers`）与离屏多通道（`multipass` `WebGLRenderTarget`）管线，原子切换并彻底释放旧材质与离屏缓冲。
-   - 建立 [语义化预设架构](web/src/presets/types.ts) 与按星隔离的 `SessionManager`（[state.ts](web/src/state.ts)），实现「暮潮星」（[twilight-ocean.ts](web/src/presets/twilight-ocean.ts)、[twilight-field.glsl](web/src/presets/glsl/twilight-field.glsl)、[twilight-composite.glsl](web/src/presets/glsl/twilight-composite.glsl)）、示例配方 [twilight-ocean.json](web/docs/twilight-ocean.json) 与独立网页参考帧 [twilight-ocean.png](web/tests/twilight-ocean.png)。
+   - 升级 [planet.ts](web/src/planet.ts) 在单一 `WebGLRenderer` 上同时支持传统叠层（`layers`）与离屏多通道（`multipass` `WebGLRenderTarget`）管线，切换前检查着色器链接、离屏缓冲与候选首帧，成功后释放旧资源。
+   - 建立 [语义化预设架构](web/src/presets/types.ts) 与按星隔离的 `SessionManager`（[state.ts](web/src/state.ts)），实现「暮潮星」（[twilight-ocean.ts](web/src/presets/twilight-ocean.ts)、[twilight-field.glsl](web/src/presets/glsl/twilight-field.glsl)、[twilight-clouds.glsl](web/src/presets/glsl/twilight-clouds.glsl)、[twilight-composite.glsl](web/src/presets/glsl/twilight-composite.glsl)）、示例配方 [twilight-ocean.json](web/docs/twilight-ocean.json) 与独立网页参考帧 [twilight-ocean.png](web/tests/twilight-ocean.png)。
 
 ### 从哪里读代码
 
 | 要解决的问题 | 入口和容易忽略的约束 |
 | --- | --- |
 | 预设如何接入与组织 | [presets/index.ts](web/src/presets/index.ts) 注册所有预设。旧星继续通过 `virtual:planet`（[vite.config.ts](web/vite.config.ts)、[godot.ts](web/build/godot.ts)）读取 Godot 场景；新星在 `web/src/presets/` 下以 `?raw` 引入原生 GLSL 3 并组合 [celestial.glsl](web/src/presets/glsl/celestial.glsl)。纯 TS 模块（如 `compose.ts`、`types.ts`、`twilight-ocean.ts` 的 Schema）不要直接写 Vite 专用的 `?raw` 导入，以保证 `node --experimental-strip-types --test` 可直接执行单元测试 |
-| 如何绘制与多通道耦合 | [planet.ts](web/src/planet.ts) 全局只创建一个 `WebGLRenderer` 和共享正交平面。顶点阶段翻转 Y（左上角为 `vUv = (0,0)`），因此 Pass 2 读取离屏 FBO 时须通过 `fetchField` 自动换算纵向帧缓冲行号 `limit - y`。离屏 Pass 关闭 Alpha 混合以无损存储 RGBA 四通道数据 |
+| 如何绘制与多通道耦合 | [planet.ts](web/src/planet.ts) 全局只创建一个 `WebGLRenderer` 和共享正交平面。顶点阶段翻转 Y（左上角为 `vUv = (0,0)`），因此合成阶段读取离屏 FBO 时须通过 `fetchField` 自动换算纵向帧缓冲行号 `limit - y`。离屏 Pass 关闭 Alpha 混合。暮潮星的静态地形缓存依赖种子、角度、分辨率和陆块尺度。变更地形算法时同步检查缓存键，动态云层单独绘制 |
 | 谁管理多星状态与控件 | [state.ts](web/src/state.ts) 的 `createSessionManager` 为每颗星独立维护默认状态、动画周期 `cycleSeconds` 与 60 步历史栈。[controls.ts](web/src/controls.ts) 按当前激活的 `PresetSchema` 动态重建图层滑块、语义色位标签及顶部预设切换栏，切星前通过 `AbortController` 清理旧事件绑定 |
-| 怎么复现与跨星校验 | [recipe.ts](web/src/recipe.ts) 的 `decodePresetRecipe` 先按 `preset` 定位目标预设并严格校验全部图层、参数步长和色位数，校验通过后才由 [files.ts](web/src/files.ts) 触发切星与暂停恢复；损坏或未知预设绝不清空当前作品 |
+| 怎么复现与跨星校验 | [recipe.ts](web/src/recipe.ts) 的 `decodePresetRecipe` 先按 `preset` 定位目标预设并严格校验全部图层、参数步长和色位数，校验通过后由 [main.ts](web/src/main.ts) 验证候选帧，再切换会话与暂停播放。校验或编译失败保留原作品 |
 
 ### 暮潮星验收清单（全部已完成）
 
 - [x] **先看静帧。** 可切换的第二个预设「暮潮星」，完成三维球面海陆、1 px 邻域拍岸浅滩、坡面浮雕、约 1/3 夜面的晨昏线与沿岸港口暖灯。涨潮（升高海平面）淹没低洼半岛时对应夜灯熄灭，退潮后原位精确恢复；关灯、调光、换种子各自只影响预期部分。
 - [x] **再看运动。** 加入带状气旋云墙、单次偏移采样的海陆云影与球缘薄大气。固定视角下地形零漂移、云影与云层同步、跨越 60 秒循环边界零跳帧，`12 / 100 / 160 / 256 px` 下轮廓清晰且透明 PNG 四角均为空。
-- [x] **补齐编辑功能并回归测试。** 支持 4 逻辑图层开关及显隐联动、10 个带语义标签的色位编辑、和谐随机配色、撤销隔离、暂停、PNG 及跨星配方往返（[sunset.json](web/docs/sunset.json) 与 [twilight-ocean.json](web/docs/twilight-ocean.json)）。连续往返切换两颗星 10 次无重复事件、无双倍动画、GPU 几何体与离屏纹理零增长。
+- [x] **补齐编辑功能并回归测试。** 支持 4 逻辑图层开关及显隐联动、10 个带语义标签的色位编辑、和谐随机配色、撤销隔离、暂停、PNG 及跨星配方往返（[sunset.json](web/docs/sunset.json) 与 [twilight-ocean.json](web/docs/twilight-ocean.json)）。连续往返切换两颗星 10 次，几何体、离屏纹理和着色器程序计数保持稳定。
 
 ## 如何判定回归成功
 
@@ -61,6 +61,6 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-- **当前版本已通过 22 项单元测试、TypeScript 类型检查、Vite 生产构建和双星全链路浏览器测试。**
+- **当前版本已通过 24 项单元测试、TypeScript 类型检查、Vite 生产构建和双星全链路浏览器测试。**
 - **旧星保护**：[默认帧](web/tests/no-atmosphere.png)与[编辑帧](web/tests/no-atmosphere-edited.png)透明通道误差为 0，RGB 通道误差 > 1 的像素远低于 1%，`sunset.json` 配方往返与 WebGL 上下文恢复均保持一致。
-- **新星保护**：[暮潮星网页参考帧](web/tests/twilight-ocean.png)对照、潮位灭灯断言、60 秒边界无缝循环断言、4 档分辨率透明边界断言及 10 次往返切星 GPU 资源恒定断言全部通过。
+- **新星保护**：[暮潮星网页参考帧](web/tests/twilight-ocean.png)对照、潮位灭灯断言、60 秒边界相邻帧、4 档分辨率透明轮廓、光照过中心、静态停绘、空图拦截、编译失败回退、上下文恢复与 10 次往返切星资源计数检查。

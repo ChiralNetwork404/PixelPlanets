@@ -1,4 +1,4 @@
-name: WebGL 实验检查
+name: 网页检查与 GitHub Pages 发布
 
 on:
   push:
@@ -30,3 +30,27 @@ jobs:
         run: npm run test:browser
         env:
           BROWSER_CHANNEL: chrome
+      - name: 上传已验证的静态站点
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: 发布到 GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@v5

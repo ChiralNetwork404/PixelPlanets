@@ -21,6 +21,19 @@ export default defineConfig({
   },
   plugins: [{
     name: 'godot-planet',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses.txt',
+        source: [
+          'PixelPlanets — https://github.com/Deep-Fold/PixelPlanets',
+          readFileSync(new URL('../LICENSE', import.meta.url), 'utf8'),
+          'Three.js — https://threejs.org/',
+          readFileSync(new URL('./node_modules/three/LICENSE', import.meta.url), 'utf8'),
+          'Silkscreen Expanded by Jason Kottke — https://kottke.org/plus/type/silkscreen/',
+        ].join('\n\n'),
+      })
+    },
     resolveId(id) {
       if (id === moduleId) return '\0' + id
     },

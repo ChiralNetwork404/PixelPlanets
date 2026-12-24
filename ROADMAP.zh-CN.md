@@ -8,12 +8,13 @@
 | --- | --- | --- |
 | 项目隔离 | Node 项目在 `web/`，`.gdignore` 避免 Godot 导入网页依赖 | Godot 可独立运行原项目，干净检出后可在 `web/` 运行 `npm ci` |
 | 双路径预设 | 旧星在构建期读取 Godot 场景与 Shader；新星通过 `web/src/presets/` 接入原生 GLSL 3 与语义化预设契约 | 缺少参数、颜色数量错误或离屏 Pass 拓扑非法时在构建/挂载前报错 |
-| 多通道像素渲染 | 单一 `WebGLRenderer` 与共享平面，支持同分辨率 `NearestFilter` 离屏 FBO（`RGBA16F` / `RGBA8`）与 `texelFetch` 整像素邻域耦合 | 连续往返切换两颗星 10 次后检查 `renderer.info`，几何体与离屏纹理零泄漏 |
-| 帧调度与循环 | 预览目标 30 帧每秒，暂停或标签页隐藏时停止调度；各预设独立定义无缝闭合周期 | 浏览器测试验证暂停零绘制、静态地形零漂移，以及跨越 60 秒循环边界零跳帧 |
+| 多通道像素渲染 | 单一 `WebGLRenderer` 与共享平面。暮潮星将静态地形和动态云层分别写入同分辨率离屏缓冲（`RGBA16F` / `RGBA8`），再以 `texelFetch` 合成 | 连续往返切换两颗星 10 次后检查 `renderer.info` 的几何体、纹理和程序计数 |
+| 帧调度与循环 | 预览目标每秒 30 帧。暂停、无有效图层、静态预览及标签页隐藏时停止调度 | 浏览器测试检查静态停绘、地形缓存复用和 60 秒循环边界前后相邻帧的像素变化 |
 | 缓存 | 应用、Three.js 核心和渲染器分开构建 | 修改着色器、预设或交互后 Three.js 核心分包哈希保持稳定 |
 | 多星状态与历史 | `SessionManager` 按预设隔离默认快照、当前帧时间与最多 60 步撤销栈 | 切换星球不丢失各自编辑进度，撤销与重做严格限制在当前激活天体内 |
 | 跨星配方 | 第 1 版 JSON 按 `preset` 字段匹配目标预设Schema，先完整校验参数步长与色位数再切换场景 | 损坏或未知天体配方不改变当前作品，跨星导入 `sunset.json` 与 `twilight-ocean.json` 均可精确还原保存帧 |
-| 视觉回归 | 原版两张 Godot 参考图 + 原创星网页参考帧自动比对导出 PNG | 透明通道逐像素一致，RGB 任一通道相差超过 1 的可见像素不超过全图 1% |
+| 视觉回归 | 原版两张 Godot 参考图与原创星网页参考帧自动比对导出 PNG | 旧星透明度一致。新星透明边界一致，Alpha 误差最多 1。RGB 任一通道相差超过 1 的可见像素不超过全图 1% |
+| 在线访问 | [GitHub Pages](https://chiralnetwork404.github.io/PixelPlanets/) 仅发布通过检查的 `main` 生产包 | [发布记录](https://github.com/ChiralNetwork404/PixelPlanets/actions/workflows/check-web.yml) 可核对提交与部署结果 |
 
 ### 参考图来源与复现条件
 
