@@ -1,7 +1,8 @@
-import { parsePalette } from './palette'
-import { decodeRecipe, encodeRecipe } from './recipe'
-import { paletteOf, setPalette, type Editor, type Settings } from './state'
-import { notify } from './notice'
+import { parsePalette } from './palette.ts'
+import { formatHexGuide, type PresetSchema } from './presets/types.ts'
+import { decodePresetRecipe, encodeRecipe } from './recipe.ts'
+import { paletteOf, setPalette, type SessionManager } from './state.ts'
+import { notify } from './notice.ts'
 
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }))
@@ -12,8 +13,13 @@ function download(name: string, text: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function bindFiles(editor: Editor, defaults: Settings, refresh: () => void,
-                          pause: () => void, signal: AbortSignal) {
+export function bindFiles<T extends PresetSchema>(
+  sessions: SessionManager<T>,
+  onPresetSwitched: () => void,
+  refresh: () => void,
+  pause: () => void,
+  signal: AbortSignal,
+) {
   const button = (id: string, action: () => void) =>
     document.getElementById(id)!.addEventListener('click', action, { signal })
 
@@ -25,29 +31,36 @@ export function bindFiles(editor: Editor, defaults: Settings, refresh: () => voi
     if (!recipe) return
     try {
       if (recipe.size > 64 * 1024) throw new Error('请选择不超过 64 KB 的 JSON 配方。')
-      const frame = decodeRecipe(await recipe.text(), defaults)
-      // 验证成功后才切换状态，暂停在配方记录的准确时间。
+      const decoded = decodePresetRecipe(await recipe.text(), sessions.presets)
+      // 完整校验通过后才切换预设与状态，暂停在配方记录的准确时刻；校验失败不污染当前画面。
       pause()
-      editor.restoreFrame(frame)
-      refresh()
+      const switched = sessions.applyRecipe(decoded)
+      if (switched) onPresetSwitched()
+      else refresh()
       notify('已恢复配方，停在保存的画面')
     } catch (error) {
       notify(error instanceof Error ? error.message : '无法读取此配方', true)
     }
   }, { signal })
   button('save-recipe', () => {
-    const { settings, seconds } = editor
-    download('planet-' + settings.seed + '.json', encodeRecipe(settings, seconds), 'application/json')
+    const { settings, seconds } = sessions.editor
+    download('planet-' + settings.seed + '.json', encodeRecipe(settings, seconds, sessions.active.id), 'application/json')
     notify('已导出 JSON 配方')
   })
 
   const dialog = document.querySelector<HTMLDialogElement>('#hex-dialog')!
   const text = document.querySelector<HTMLTextAreaElement>('#hex-text')!
   const message = document.getElementById('hex-message')!
-  const count = paletteOf(defaults).length
-  document.getElementById('hex-guide')!.textContent = '按地表、陨石坑的顺序输入 ' + count + ' 个色值，可用换行、空格或逗号分隔。'
+  const guide = document.getElementById('hex-guide')!
+
+  function syncHexGuide() {
+    guide.textContent = formatHexGuide(sessions.active)
+  }
+  syncHexGuide()
+
   button('edit-hex', () => {
-    text.value = paletteOf(editor.settings).join('\n')
+    syncHexGuide()
+    text.value = paletteOf(sessions.editor.settings).join('\n')
     message.textContent = ''
     dialog.showModal()
     text.select()
@@ -58,6 +71,7 @@ export function bindFiles(editor: Editor, defaults: Settings, refresh: () => voi
   function onValid(id: string, use: (colors: string[]) => void) {
     button(id, () => {
       try {
+        const count = paletteOf(sessions.defaults).length
         use(parsePalette(text.value, count))
       } catch (error) {
         message.textContent = error instanceof Error ? error.message : '配色无效'
@@ -66,7 +80,7 @@ export function bindFiles(editor: Editor, defaults: Settings, refresh: () => voi
     })
   }
   onValid('apply-hex', colors => {
-    editor.edit(state => setPalette(state, colors))
+    sessions.editor.edit(state => setPalette(state, colors))
     refresh()
     dialog.close()
   })
@@ -80,4 +94,6 @@ export function bindFiles(editor: Editor, defaults: Settings, refresh: () => voi
       message.textContent = '未能写入剪贴板，已选中文字，请手动复制。'
     }
   })
+
+  return syncHexGuide
 }

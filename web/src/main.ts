@@ -1,23 +1,39 @@
-import layers from 'virtual:planet'
-import { createPlanet } from './planet'
-import { defaultsFor, createEditor } from './state'
-import { bindControls } from './controls'
-import { bindFiles } from './files'
-import { hideNotice } from './notice'
+import { createPlanetRenderer, type RendererStats } from './planet.ts'
+import { PRESETS } from './presets/index.ts'
+import type { PresetDefinition } from './presets/types.ts'
+import { createSessionManager } from './state.ts'
+import { bindControls, bindTabs, renderPresetSwitcher } from './controls.ts'
+import { bindFiles } from './files.ts'
+import { hideNotice } from './notice.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#planet')!
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement
 const play = button('play')
 const status = document.getElementById('status')!
 
-function start() {
-  const defaults = defaultsFor(layers)
-  const editor = createEditor(defaults)
-  const planet = createPlanet(canvas, layers)
-  const events = new AbortController()
-  const { signal } = events
+export type AppHandle = {
+  readonly activePresetId: string
+  stats: () => RendererStats
+}
+
+declare global {
+  interface Window {
+    pixelPlanets?: AppHandle
+  }
+}
+
+function start(initialPresets: readonly PresetDefinition[]) {
+  const planet = createPlanetRenderer(canvas)
+  const appEvents = new AbortController()
+  const { signal } = appEvents
+  let presetEvents: AbortController | undefined
+  let sessions = createSessionManager(initialPresets)
+  let syncControls = () => {}
+
   document.addEventListener('pointerdown', hideNotice, { signal })
   document.addEventListener('keydown', hideNotice, { signal })
+  bindTabs(signal)
+
   let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches
   let last = 0
   let frame = 0
@@ -26,8 +42,8 @@ function start() {
 
   function tick(now: number) {
     if (now - last >= 1000 / 30 - 1) {
-      editor.advance((now - last) / 1000)
-      planet.draw(editor.seconds)
+      sessions.editor.advance((now - last) / 1000)
+      planet.draw(sessions.editor.seconds)
       last = now
     }
     frame = requestAnimationFrame(tick)
@@ -49,45 +65,66 @@ function start() {
     button('save').disabled = lost || empty
   }
 
-  const syncControls = bindControls(editor, defaults, refresh, signal)
-  bindFiles(editor, defaults, refresh, () => playback(false), signal)
-
   function refresh() {
     syncControls()
-    button('undo').disabled = !editor.canUndo
-    button('redo').disabled = !editor.canRedo
-    const hidden = !Object.values(editor.settings.layers).some(layer => layer.visible)
+    button('undo').disabled = !sessions.editor.canUndo
+    button('redo').disabled = !sessions.editor.canRedo
+    const hidden = !Object.values(sessions.editor.settings.layers).some(layer => layer.visible)
     if (hidden !== empty) {
       empty = hidden
       document.getElementById('empty')!.hidden = !empty
       playback(playing)
     }
     if (lost) return
-    planet.configure(editor.settings)
-    planet.draw(editor.seconds)
+    planet.configure(sessions.editor.settings)
+    planet.draw(sessions.editor.seconds)
   }
+
+  function mountActivePreset() {
+    const active = sessions.active
+    // 先准备并编译新预设的 GPU 资源，成功后再释放旧事件绑定并刷新控件。
+    planet.mount(active.pipeline, active.cycleSeconds)
+    presetEvents?.abort()
+    presetEvents = new AbortController()
+    document.title = 'PixelPlanets · ' + active.title
+    document.getElementById('planet-subtitle')!.textContent = active.subtitle
+    document.getElementById('planet-name')!.textContent = active.title
+    canvas.setAttribute('aria-label', active.title + '，可拖动或用方向键调整光照')
+
+    renderPresetSwitcher(sessions.presets, active.id, switchPreset, presetEvents.signal)
+    syncControls = bindControls(sessions.editor, sessions.defaults, active, refresh, presetEvents.signal)
+    syncHexGuide()
+    refresh()
+  }
+
+  function switchPreset(id: string) {
+    if (sessions.select(id)) mountActivePreset()
+  }
+
+  const syncHexGuide = bindFiles(sessions, mountActivePreset, refresh, () => playback(false), signal)
 
   function change(action: () => void) {
     action()
     refresh()
   }
-  button('undo').addEventListener('click', () => change(editor.undo), { signal })
-  button('redo').addEventListener('click', () => change(editor.redo), { signal })
-  button('reset-settings').addEventListener('click', () => change(editor.reset), { signal })
+  button('undo').addEventListener('click', () => change(() => sessions.editor.undo()), { signal })
+  button('redo').addEventListener('click', () => change(() => sessions.editor.redo()), { signal })
+  button('reset-settings').addEventListener('click', () => change(() => sessions.editor.reset()), { signal })
   document.addEventListener('keydown', event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return
     if (event.target instanceof HTMLInputElement && ['text', 'number'].includes(event.target.type)) return
     const key = event.key.toLowerCase()
     if (key !== 'z' && key !== 'y') return
     event.preventDefault()
-    change(key === 'y' || event.shiftKey ? editor.redo : editor.undo)
+    change(() => (key === 'y' || event.shiftKey ? sessions.editor.redo() : sessions.editor.undo()))
   }, { signal })
 
   const percent = (n: number) => Math.round(Math.max(0, Math.min(n, 1)) * 100) / 100
   function setLight(x: number, y: number) {
     const [a, b] = [percent(x), percent(y)]
-    if (a === editor.settings.light[0] && b === editor.settings.light[1]) return
-    editor.edit(state => { state.light = [a, b] }, 'light')
+    const current = sessions.editor.settings.light
+    if (a === current[0] && b === current[1]) return
+    sessions.editor.edit(state => { state.light = [a, b] }, 'light')
     refresh()
   }
 
@@ -102,7 +139,7 @@ function start() {
     drag(event)
   }, { signal })
   canvas.addEventListener('pointermove', drag, { signal })
-  canvas.addEventListener('lostpointercapture', editor.endEdit, { signal })
+  canvas.addEventListener('lostpointercapture', () => sessions.editor.endEdit(), { signal })
   canvas.addEventListener('keydown', event => {
     const arrows: Record<string, number[]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -110,10 +147,10 @@ function start() {
     if (!Object.hasOwn(arrows, event.key)) return
     event.preventDefault()
     const [dx, dy] = arrows[event.key]
-    const [x, y] = editor.settings.light
+    const [x, y] = sessions.editor.settings.light
     setLight(x + dx * 0.01, y + dy * 0.01)
   }, { signal })
-  canvas.addEventListener('keyup', editor.endEdit, { signal })
+  canvas.addEventListener('keyup', () => sessions.editor.endEdit(), { signal })
   play.addEventListener('click', () => playback(!playing), { signal })
   document.addEventListener('visibilitychange', () => playback(playing), { signal })
   canvas.addEventListener('webglcontextlost', event => {
@@ -129,28 +166,36 @@ function start() {
 
   button('save').addEventListener('click', () => {
     // 同步重绘当前帧即可读回，避免为截图始终保留 WebGL 绘图缓冲区。
-    planet.draw(editor.seconds)
+    planet.draw(sessions.editor.seconds)
     const link = document.createElement('a')
-    link.download = 'planet-' + editor.settings.seed + '.png'
+    link.download = 'planet-' + sessions.editor.settings.seed + '.png'
     link.href = canvas.toDataURL('image/png')
     link.click()
   }, { signal })
 
   function dispose() {
-    events.abort()
+    presetEvents?.abort()
+    appEvents.abort()
     cancelAnimationFrame(frame)
     planet.dispose()
+    delete window.pixelPlanets
   }
   window.addEventListener('pagehide', event => {
     if (!event.persisted) dispose()
   }, { signal })
   import.meta.hot?.dispose(dispose)
-  refresh()
+
+  mountActivePreset()
   playback(playing)
+
+  window.pixelPlanets = {
+    get activePresetId() { return sessions.active.id },
+    stats: () => planet.stats(),
+  }
 }
 
 try {
-  start()
+  start(PRESETS)
 } catch (error) {
   console.error(error)
   status.textContent = '渲染不可用'

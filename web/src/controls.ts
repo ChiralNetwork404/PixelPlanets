@@ -1,11 +1,10 @@
-import { layerControls, limits, paletteOf, setPalette, type Editor, type Settings } from './state'
-import { randomPalette } from './palette'
-import { notify } from './notice'
+import type { PresetSchema } from './presets/types.ts'
+import { limits, paletteOf, setPalette, type Editor, type Settings } from './state.ts'
+import { notify } from './notice.ts'
 
-const names: Record<string, string> = { Ground: '地表', Craters: '陨石坑' }
 const input = (id: string) => document.getElementById(id) as HTMLInputElement
 
-function tabs(signal: AbortSignal) {
+export function bindTabs(signal: AbortSignal) {
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[role=tab]'))
   function select(active: HTMLButtonElement) {
     for (const button of buttons) {
@@ -28,8 +27,40 @@ function tabs(signal: AbortSignal) {
   })
 }
 
-export function bindControls(editor: Editor, defaults: Settings, refresh: () => void, signal: AbortSignal) {
-  tabs(signal)
+export function renderPresetSwitcher(
+  presets: readonly PresetSchema[],
+  activeId: string,
+  onSelect: (id: string) => void,
+  signal: AbortSignal,
+) {
+  const switcher = document.getElementById('preset-switcher')!
+  switcher.replaceChildren()
+  switcher.hidden = presets.length <= 1
+  if (presets.length <= 1) return
+  for (const preset of presets) {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.dataset.preset = preset.id
+    item.textContent = preset.title
+    item.setAttribute('aria-pressed', String(preset.id === activeId))
+    item.addEventListener('click', () => onSelect(preset.id), { signal })
+    switcher.append(item)
+  }
+}
+
+function nextFullSeed(currentSeed: number, random: () => number = Math.random): number {
+  const span = limits.seed.max
+  const candidate = Math.floor(random() * span)
+  return candidate >= currentSeed ? candidate + 1 : candidate
+}
+
+export function bindControls(
+  editor: Editor,
+  defaults: Settings,
+  schema: PresetSchema,
+  refresh: () => void,
+  signal: AbortSignal,
+) {
   const sync: ((settings: Settings) => void)[] = []
   const form = document.querySelector<HTMLFormElement>('#controls')!
   form.addEventListener('submit', event => event.preventDefault(), { signal })
@@ -95,11 +126,18 @@ export function bindControls(editor: Editor, defaults: Settings, refresh: () => 
       const value = get(state)
       const progress = (value - range.min) / (range.max - range.min)
       field.style.setProperty('--progress', progress * 100 + '%')
-      output.value = value.toFixed(Math.round(-Math.log10(range.step))) + unit
+      const decimals = Math.max(0, Math.round(-Math.log10(range.step)))
+      output.value = value.toFixed(decimals) + unit
     })
   }
 
   const sliders = document.getElementById('sliders')!
+  const layers = document.getElementById('layers')!
+  const colors = document.getElementById('colors')!
+  sliders.replaceChildren()
+  layers.replaceChildren()
+  colors.replaceChildren()
+
   const seed = input('seed')
   Object.assign(seed, limits.seed)
   bind(seed, state => String(state.seed), (state, control) => { state.seed = control.valueAsNumber })
@@ -114,10 +152,9 @@ export function bindControls(editor: Editor, defaults: Settings, refresh: () => 
       state => state[key], (state, value) => { state[key] = value }, controls[key][1])
   }
 
-  const layers = document.getElementById('layers')!
-  const colors = document.getElementById('colors')!
-  for (const [id, layer] of Object.entries(defaults.layers)) {
-    const label = names[id] ?? id
+  for (const layerSchema of schema.layers) {
+    const { id, label, colorLabels, params } = layerSchema
+    const layer = defaults.layers[id]
     const row = document.createElement('div')
     row.className = 'layer'
     const visible = document.createElement('input')
@@ -137,12 +174,13 @@ export function bindControls(editor: Editor, defaults: Settings, refresh: () => 
     details.name = 'layer-settings'
     details.open = layers.childElementCount === 1
     details.append(summary)
-    for (const key of Object.keys(layer.params)) {
-      const range = layerControls[key]
+    for (const [key, range] of Object.entries(params)) {
       slider(details, id + '-' + key, range.label, range,
-        state => state.layers[id].params[key], (state, value) => { state.layers[id].params[key] = value })
+        state => state.layers[id].params[key],
+        (state, value) => { state.layers[id].params[key] = value },
+        range.unit ?? '')
     }
-    if (Object.keys(layer.params).length) row.append(details)
+    if (Object.keys(params).length) row.append(details)
     else row.append(label)
 
     const group = document.createElement('fieldset')
@@ -153,7 +191,8 @@ export function bindControls(editor: Editor, defaults: Settings, refresh: () => 
       const cell = document.createElement('div')
       const picker = document.createElement('input')
       const hex = document.createElement('input')
-      const name = label + '颜色 ' + (index + 1)
+      const role = colorLabels?.[index]
+      const name = role ? `${label}颜色 ${index + 1}（${role}）` : `${label}颜色 ${index + 1}`
       const key = id + '-color-' + index
       Object.assign(picker, { type: 'color', id: key, title: name })
       Object.assign(hex, { type: 'text', id: key + '-hex', pattern: '#?[0-9a-fA-F]{6}',
@@ -167,6 +206,13 @@ export function bindControls(editor: Editor, defaults: Settings, refresh: () => 
       bind(picker, get, set)
       bind(hex, get, set)
       hex.addEventListener('focus', () => hex.select(), { signal })
+      if (role) {
+        const caption = document.createElement('span')
+        caption.className = 'swatch-label'
+        caption.textContent = role
+        caption.title = role
+        cell.append(caption)
+      }
       cell.append(picker, hex)
       group.append(cell)
     })
@@ -179,11 +225,9 @@ export function bindControls(editor: Editor, defaults: Settings, refresh: () => 
       refresh()
     }, { signal })
   }
-  action('random', state => {
-    const other = Math.floor(Math.random() * 998) + 1
-    state.seed = other >= state.seed % 1000 ? other + 1 : other
-  })
-  action('random-colors', state => setPalette(state, randomPalette()))
+  const chooseSeed = schema.nextSeed ?? nextFullSeed
+  action('random', state => { state.seed = chooseSeed(state.seed) })
+  action('random-colors', state => setPalette(state, schema.randomPalette()))
   action('reset-colors', state => setPalette(state, paletteOf(defaults)))
 
   return () => {

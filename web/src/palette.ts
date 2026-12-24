@@ -33,6 +33,19 @@ export function toRGBA(hex: string[], original: number[]): number[] {
   return result
 }
 
+/** 将 #RRGGBB 颜色数组转换为紧凑的 Float32Array (RGB 三通道归一化浮点)，供原生 GLSL vec3[] uniform 直接上传。 */
+export function toRGBFloats(hex: string[], out?: Float32Array): Float32Array {
+  const target = out && out.length === hex.length * 3 ? out : new Float32Array(hex.length * 3)
+  hex.forEach((value, i) => {
+    const color = normalizeHex(value, i)
+    for (let channel = 0; channel < 3; channel++) {
+      const offset = 1 + channel * 2
+      target[i * 3 + channel] = Number.parseInt(color.slice(offset, offset + 2), 16) / 255
+    }
+  })
+  return target
+}
+
 export function randomPalette(random: () => number = Math.random): string[] {
   // Planet.gd 的余弦调色板，使用 NoAtmosphere.gd 的色相范围和饱和度 0.7。
   const count = random() < 0.5 ? 3 : 4

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "preset": "TwilightOcean",
+  "seconds": 14.5,
+  "settings": {
+    "seed": 731,
+    "pixels": 160,
+    "speed": 1,
+    "rotation": 34,
+    "light": [
+      0.24,
+      0.3
+    ],
+    "dither": true,
+    "layers": {
+      "Surface": {
+        "visible": true,
+        "colors": [
+          "#10254a",
+          "#2c93a3",
+          "#e2c792",
+          "#4d8859"
+        ],
+        "params": {
+          "sea_level": 0.5,
+          "land_scale": 3.2
+        }
+      },
+      "Settlements": {
+        "visible": true,
+        "colors": [
+          "#ffd27d",
+          "#ff965b"
+        ],
+        "params": {
+          "settlement_density": 0.65
+        }
+      },
+      "Clouds": {
+        "visible": true,
+        "colors": [
+          "#f4efe4",
+          "#5c628f"
+        ],
+        "params": {
+          "cloud_cover": 0.44,
+          "wind_speed": 0.85
+        }
+      },
+      "Atmosphere": {
+        "visible": true,
+        "colors": [
+          "#72e8ff",
+          "#1e1945"
+        ],
+        "params": {
+          "atmo_strength": 0.75
+        }
+      }
+    }
+  }
+}

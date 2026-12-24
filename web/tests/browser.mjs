@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { testEditor } from './editor.mjs'
+import { testTwilightOcean } from './twilight-ocean.mjs'
 
 // 渲染生产包，在系统 Chrome 和 Playwright Chromium 上都可以运行。
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
@@ -73,6 +74,7 @@ try {
   }
   await compare(actual, 'no-atmosphere.png')
   await testEditor(page, savePNG, actual, compare)
+  await testTwilightOcean(page, savePNG, actual, errors)
   await page.locator('#seed').fill('172')
   assert.ok(await savePNG() !== actual, '种子应改变画面')
   await page.locator('#pixels').fill('64')

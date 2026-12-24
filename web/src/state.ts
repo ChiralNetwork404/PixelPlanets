@@ -1,5 +1,6 @@
 import type { Layer } from '../build/godot.ts'
 import { toHex } from './palette.ts'
+import { defaultsFromSchema, type PresetSchema } from './presets/types.ts'
 
 export type LayerState = { visible: boolean; colors: string[]; params: Record<string, number> }
 export type Settings = {
@@ -20,7 +21,7 @@ export const limits = {
   rotation: { min: 0, max: 360, step: 1 },
 }
 
-// 只有出现在当前材质里的参数才会生成控件，范围也用于校验配方。
+// 原版 Godot 材质通用参数映射，新预设可在各自 LayerSchema.params 中定义专属参数与范围。
 export const layerControls: Record<string, Range & { label: string }> = {
   size: { label: '噪声尺寸', min: 1, max: 32, step: 1 },
   OCTAVES: { label: '噪声层数', min: 1, max: 8, step: 1 },
@@ -62,17 +63,18 @@ export function setPalette(settings: Settings, colors: string[]) {
   }
 }
 
-type Frame = { settings: Settings; seconds: number }
+export type Frame = { settings: Settings; seconds: number }
 
-// 本场景两层纹理每 50 秒各平移整整两个噪声周期。限制相位可避免长时间播放的浮点抖动。
+// 原版无大气层场景默认循环秒数；多预设模式下各预设可指定独立的 cycleSeconds。
 export const cycleSeconds = 50
 
 // 时间只在编辑边界取快照，播放动画不写历史。连续拖动在松手时结束同一笔编辑。
-export function createEditor(defaults: Settings) {
+export function createEditor(defaults: Settings, cycle: number = cycleSeconds) {
+  const base = structuredClone(defaults)
   const undo: Frame[] = []
   const redo: Frame[] = []
   let group: string | undefined
-  let current: Frame = { settings: defaults, seconds: 0 }
+  let current: Frame = { settings: structuredClone(base), seconds: 0 }
 
   function replace(next: Frame, key?: string) {
     if (key === undefined || key !== group) {
@@ -100,7 +102,7 @@ export function createEditor(defaults: Settings) {
     get canUndo() { return undo.length > 0 },
     get canRedo() { return redo.length > 0 },
     advance(delta: number) {
-      current.seconds = (current.seconds + delta * current.settings.speed) % cycleSeconds
+      current.seconds = (current.seconds + delta * current.settings.speed) % cycle
     },
     edit(update: (draft: Settings) => void, key?: string) {
       const draft = structuredClone(current.settings)
@@ -108,11 +110,59 @@ export function createEditor(defaults: Settings) {
       replace({ settings: draft, seconds: current.seconds }, key)
     },
     endEdit() { group = undefined },
-    restoreFrame(frame: Frame) { replace(frame) },
-    reset() { replace({ settings: defaults, seconds: 0 }) },
+    restoreFrame(frame: Frame) { replace({ settings: structuredClone(frame.settings), seconds: frame.seconds }) },
+    reset() { replace({ settings: structuredClone(base), seconds: 0 }) },
     undo() { restore(undo, redo) },
     redo() { restore(redo, undo) },
   }
 }
 
 export type Editor = ReturnType<typeof createEditor>
+
+type SessionEntry<T extends PresetSchema> = {
+  preset: T
+  defaults: Settings
+  editor: Editor
+}
+
+/**
+ * 多预设会话管理器：每颗星独立维护各自的默认快照、当前帧时间与 60 步撤销/重做栈，
+ * 切换预设不会丢失原作品，跨星导入配方时先定位目标会话再写入历史。
+ */
+export function createSessionManager<T extends PresetSchema>(presets: readonly T[], initialId?: string) {
+  if (presets.length === 0) throw new Error('至少需要注册一个天体预设')
+  const entries = new Map<string, SessionEntry<T>>()
+  for (const preset of presets) {
+    if (entries.has(preset.id)) throw new Error('重复的预设标识 ' + preset.id)
+    const defaults = defaultsFromSchema(preset)
+    entries.set(preset.id, {
+      preset,
+      defaults,
+      editor: createEditor(defaults, preset.cycleSeconds),
+    })
+  }
+  let current = initialId ? entries.get(initialId) : entries.get(presets[0].id)
+  if (!current) throw new Error('找不到初始预设 ' + initialId)
+
+  return {
+    presets,
+    get active(): T { return current!.preset },
+    get defaults(): Settings { return current!.defaults },
+    get editor(): Editor { return current!.editor },
+    select(id: string): boolean {
+      const next = entries.get(id)
+      if (!next) throw new Error('未知的天体预设 ' + id)
+      current!.editor.endEdit()
+      if (next === current) return false
+      current = next
+      return true
+    },
+    applyRecipe(decoded: { presetId: string; settings: Settings; seconds: number }): boolean {
+      const changed = this.select(decoded.presetId)
+      current!.editor.restoreFrame({ settings: decoded.settings, seconds: decoded.seconds })
+      return changed
+    },
+  }
+}
+
+export type SessionManager<T extends PresetSchema = PresetSchema> = ReturnType<typeof createSessionManager<T>>
