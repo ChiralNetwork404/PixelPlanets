@@ -45,6 +45,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
       for (const item of skies) item.setAttribute('aria-pressed', String(sky === item))
     }, { signal })
   }
+  const moments = document.getElementById('moments')!
   const timeline = document.getElementById('timeline')!
   const seek = document.querySelector<HTMLInputElement>('#seek')!
   const elapsed = document.querySelector<HTMLOutputElement>('#elapsed')!
@@ -55,6 +56,10 @@ function start(initialPresets: readonly PresetDefinition[]) {
     seek.value = String(time)
     seek.style.setProperty('--progress', time * 100 / cycle + '%')
     elapsed.value = time.toFixed(1) + ' s'
+    for (const mark of moments.querySelectorAll('button')) {
+      const selected = Math.abs(Number(mark.dataset.time) - time) < 0.005
+      if (mark.matches('[aria-pressed=true]') !== selected) mark.setAttribute('aria-pressed', String(selected))
+    }
   }
 
   let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -103,6 +108,20 @@ function start(initialPresets: readonly PresetDefinition[]) {
     canvas.style.setProperty('--native-width', sessions.editor.settings.pixels + 'px')
     timeline.hidden = !sessions.active.motion || !!sessions.editor.settings.view
     seek.max = String(sessions.active.cycleSeconds - Number(seek.step))
+    const marks = sessions.active.moments?.(sessions.editor.settings) ?? []
+    moments.hidden = timeline.hidden || !marks.length
+    if (marks.length !== moments.childElementCount ||
+        marks.some(({ seconds }, i) => moments.children[i].getAttribute('data-time') !== String(seconds))) {
+      moments.replaceChildren(...marks.map(({ label, seconds }) => {
+        const mark = document.createElement('button')
+        mark.type = 'button'
+        mark.dataset.time = String(seconds)
+        mark.title = '暂停在第 ' + seconds + ' 秒'
+        mark.textContent = label
+        mark.setAttribute('aria-pressed', 'false')
+        return mark
+      }))
+    }
     syncTime()
     button('undo').disabled = !sessions.editor.canUndo
     button('redo').disabled = !sessions.editor.canRedo
@@ -134,6 +153,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
     document.getElementById('planet-name')!.textContent = active.title
     document.querySelector<HTMLElement>('.modes')!.hidden = !active.model
 
+    previewPanel.classList.toggle('timed', !!active.moments)
     renderPresetSwitcher(sessions.presets, active.id, switchPreset, presetEvents.signal)
     const controls = bindControls(sessions.editor, sessions.defaults, active, refresh, presetEvents.signal)
     const navigation = bindNavigation(canvas, sessions.editor, active.title, refresh, presetEvents.signal)
@@ -229,7 +249,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
   button('reset-settings').addEventListener('click', () => change(() => {
     const settings = structuredClone(sessions.defaults)
     if (sessions.editor.settings.view) settings.view = { ...defaultView }
-    replace({ settings, seconds: 0 })
+    replace({ settings, seconds: sessions.active.openingSeconds ?? 0 })
   }), { signal })
   document.addEventListener('keydown', event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return
@@ -242,13 +262,17 @@ function start(initialPresets: readonly PresetDefinition[]) {
   }, { signal })
 
   play.addEventListener('click', () => playback(!playing), { signal })
-  seek.addEventListener('input', () => {
-    if (lost) return
+  function seekTo(seconds: number) {
+    if (lost || seek.disabled) return
     playback(false)
-    sessions.editor.seek(seek.valueAsNumber)
+    sessions.editor.seek(seconds)
     syncTime()
     planet.draw(sessions.editor.seconds)
+  }
+  moments.addEventListener('click', event => {
+    if (event.target instanceof HTMLButtonElement) seekTo(Number(event.target.dataset.time))
   }, { signal })
+  seek.addEventListener('input', () => seekTo(seek.valueAsNumber), { signal })
   document.addEventListener('visibilitychange', () => playback(playing), { signal })
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault()

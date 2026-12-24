@@ -48,6 +48,9 @@ export type PresetSchema = {
   model?: ModelPipeline
   /** 像素模式的可选动态效果。缺少 motion 的旧配方仍按经典画面绘制。 */
   motion?: MotionControls
+  /** 非零起始帧可直接展示预设的主要景象。点击时间点只定位，不改编辑历史。 */
+  openingSeconds?: number
+  moments?: (settings: Settings) => readonly { label: string; seconds: number }[]
   /** 动画无缝循环周期（秒） */
   cycleSeconds: number
   /** 默认全局设置（不含 layers，layers 由 schema 自动汇总） */
@@ -101,6 +104,8 @@ export type RenderPassSpec = {
   size?: (settings: Settings) => [width: number, height: number]
   fragmentShader: string
   createUniforms?: () => Record<string, unknown>
+  /** 回收本 Pass 创建的资源。上游离屏纹理由渲染器管理。 */
+  disposeUniforms?: (uniforms: UniformBag) => void
   configure?: (uniforms: UniformBag, settings: Settings) => void
   updateTime?: (uniforms: UniformBag, time: TimeFrame, settings: Settings) => void
   /** 可选：根据当前设置动态旁路某离屏 Pass（旁路时离屏缓冲自动清空为全透明 0） */

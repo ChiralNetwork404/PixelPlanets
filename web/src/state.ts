@@ -76,12 +76,12 @@ export type Frame = { settings: Settings; seconds: number }
 export const cycleSeconds = 50
 
 // 时间只在编辑边界取快照，播放动画不写历史。连续拖动在松手时结束同一笔编辑。
-export function createEditor(defaults: Settings, cycle: number = cycleSeconds) {
+export function createEditor(defaults: Settings, cycle: number = cycleSeconds, openingSeconds = 0) {
   const base = structuredClone(defaults)
   const undo: Frame[] = []
   const redo: Frame[] = []
   let group: string | undefined
-  let current: Frame = { settings: structuredClone(base), seconds: 0 }
+  let current: Frame = { settings: structuredClone(base), seconds: openingSeconds }
 
   function replace(next: Frame, key?: string) {
     if (key === undefined || key !== group) {
@@ -124,7 +124,7 @@ export function createEditor(defaults: Settings, cycle: number = cycleSeconds) {
     },
     endEdit() { group = undefined },
     restoreFrame(frame: Frame) { replace({ settings: structuredClone(frame.settings), seconds: frame.seconds }) },
-    reset() { replace({ settings: structuredClone(base), seconds: 0 }) },
+    reset() { replace({ settings: structuredClone(base), seconds: openingSeconds }) },
     undo(preview?: (candidate: Frame) => void) { restore(undo, redo, preview) },
     redo(preview?: (candidate: Frame) => void) { restore(redo, undo, preview) },
   }
@@ -151,7 +151,7 @@ export function createSessionManager<T extends PresetSchema>(presets: readonly T
     entries.set(preset.id, {
       preset,
       defaults,
-      editor: createEditor(defaults, preset.cycleSeconds),
+      editor: createEditor(defaults, preset.cycleSeconds, preset.openingSeconds),
     })
   }
   let current = initialId ? entries.get(initialId) : entries.get(presets[0].id)

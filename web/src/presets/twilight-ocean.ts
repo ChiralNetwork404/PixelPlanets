@@ -1,20 +1,7 @@
-import { toRGBFloats } from '../palette.ts'
+import { hslHex, toRGBFloats } from '../palette.ts'
 import type { Settings } from '../state.ts'
 import { composeFragmentShader } from './glsl/compose.ts'
 import type { MotionControls, PresetDefinition, PresetSchema, TimeFrame, UniformBag } from './types.ts'
-
-function hslHex(h: number, s: number, l: number): string {
-  const hue = ((h % 1) + 1) % 1
-  const sat = Math.max(0, Math.min(1, s))
-  const lig = Math.max(0, Math.min(1, l))
-  const a = sat * Math.min(lig, 1 - lig)
-  const channel = (n: number) => {
-    const k = (n + hue * 12) % 12
-    const c = lig - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))
-    return Math.round(c * 255).toString(16).padStart(2, '0')
-  }
-  return '#' + channel(0) + channel(8) + channel(4)
-}
 
 /**
  * 为暮潮星生成具备海洋行星色彩层次的 10 色调色板：

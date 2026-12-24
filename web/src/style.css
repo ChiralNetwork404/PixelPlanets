@@ -135,7 +135,7 @@ small { font: 15px/1.2 Silkscreen, monospace; letter-spacing: -.5px }
 .presets button {
   height: 29px;
   min-width: 0;
-  padding: 0 11px;
+  padding: 0 8px;
   font-size: 13px;
   border-radius: 999px;
   color: var(--muted);
@@ -363,6 +363,7 @@ footer b { padding: 0 5px }
 }
 @media (max-width: 380px) {
   .brand { font-size: 17px }
+  .presets button { padding: 0 6px; font-size: 12px }
   .files span { display: none }
   .light input { width: 45px; appearance: textfield }
   .light input::-webkit-inner-spin-button { appearance: none }
@@ -372,7 +373,7 @@ footer b { padding: 0 5px }
 }
 
 /* 三维视图工具不进入导出画布 */
-.modes, .tools {
+.modes, #moments, .tools {
   display: flex;
   align-items: center;
   border: 1px solid #414664;
@@ -381,13 +382,13 @@ footer b { padding: 0 5px }
   padding: 3px;
   gap: 3px;
 }
-.modes {
+.modes, #moments {
   position: absolute;
   top: 15px;
   left: 50%;
   transform: translateX(-50%);
 }
-.modes button, .tools button {
+.modes button, #moments button, .tools button {
   background: transparent;
   height: 32px;
   border: none;
@@ -399,13 +400,13 @@ footer b { padding: 0 5px }
 }
 .modes svg { width: 15px; height: 15px }
 .tools button { min-width: 32px; padding: 0 8px }
-.modes button:hover, .tools button:hover:enabled { background: #292c46 }
-.modes button[aria-pressed=true], .tools button[aria-pressed=true] {
+.modes button:hover, #moments button:enabled:hover, .tools button:hover:enabled { background: #292c46 }
+.modes button[aria-pressed=true], #moments button[aria-pressed=true], .tools button[aria-pressed=true] {
   background: #37345b;
   color: #dfd6ff;
   box-shadow: inset 0 0 0 1px #a892ff40;
 }
-.modes[hidden], .tools[hidden] { display: none }
+.modes[hidden], #moments[hidden], .tools[hidden] { display: none }
 #home-view { font: 13px ui-monospace, monospace; min-width: 50px }
 #planet.orbit { cursor: grab }
 #planet.orbit:active { cursor: grabbing }
@@ -440,10 +441,10 @@ footer b { padding: 0 5px }
   .toolbar:has(#timeline:not([hidden])) .hint { display: none }
 }
 @container (max-width: 530px) {
-  .modes { left: 14px; transform: none; top: 12px }
+  .modes, #moments { left: 14px; transform: none; top: 12px }
   .status { top: auto; bottom: 62px; left: 14px }
   .model .status { top: 60px; bottom: auto; left: 15px }
-  .modes button { padding: 0 8px; height: 30px; gap: 6px }
+  .modes button, #moments button { padding: 0 8px; height: 30px; gap: 6px }
   .toolbar { left: 12px; right: 12px; bottom: 12px; gap: 9px }
   .hint { display: none }
   #timeline { gap: 4px }
@@ -452,6 +453,10 @@ footer b { padding: 0 5px }
   .tools button span { display: none }
   .history { top: 13px; right: 12px }
   .preview.model #planet { width: min(94cqw, 68cqh) }
+}
+@container (max-width: 372px) {
+  #moments { left: 9px; gap: 1px }
+  #moments button { min-width: 0; padding: 0 6px; font-size: 12px }
 }
 @container (max-width: 345px) {
   #elapsed { display: none }
@@ -462,3 +467,5 @@ footer b { padding: 0 5px }
   #play { padding: 0 8px; gap: 4px; font-size: 12px }
   .toolbar { left: 8px; right: 8px; bottom: 8px }
 }
+
+.preview.timed:not([data-sky=grid]) #planet { width: min(87cqw, 77cqh) }

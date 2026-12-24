@@ -1,6 +1,6 @@
 # PixelPlanets 开发计划
 
-网页已支持「无大气层行星」与「暮潮星」两颗星球的像素和三维视图，由单元测试及 WebGL 2 浏览器回归持续验证。
+网页已支持三颗像素星球，其中「无大气层行星」与「暮潮星」支持三维视图，由单元测试及 WebGL 2 浏览器回归持续验证。
 
 ## 已建立的基线
 
@@ -24,6 +24,7 @@
 | 无大气层（编辑） | [no-atmosphere-edited.png](web/tests/no-atmosphere-edited.png) | Godot 4.2.1 `gl_compatibility` | 100 px · 0 s | 种子 173，旋转 57°，光照 68%、34%，抖动关，[暖色配方](web/docs/sunset.json) |
 | 暮潮星（经典） | [twilight-ocean.png](web/tests/twilight-ocean.png) | 网页 Three.js / WebGL 2 原生 GLSL 3 | 160 px · 0 s | 种子 731，旋转 0°，光照 28%、32%，抖动开，默认 4 层 10 色（另附非零时刻[暮潮示例配方](web/docs/twilight-ocean.json)） |
 | 暮潮星（动态） | [twilight-motion.png](web/tests/twilight-motion.png) | 网页 Three.js / WebGL 2 原生 GLSL 3 | 160 px · 0 s | [第 3 版动态示例](web/docs/twilight-motion.json)，八项效果开启，时间轴起点 |
+| 鲸眠星 | [whalefall.png](web/tests/whalefall.png) | 网页 WebGL 2 与动态纹理 | 208 px · 23 s | [鲸游配方](web/docs/whalefall.json)，种子 731，旋转 0°，照明 26%、29% |
 
 仅在确认原版 Godot 基准发生变化时，才在具备图形环境的仓库根目录运行以下命令更新前两张 Godot 参考图：
 
@@ -48,13 +49,19 @@ godot --path . --rendering-method gl_compatibility --script res://web/tests/capt
 
 - 按 [README](README.md) 运行单测与浏览器测试。检查 `web/test-results/model-rings.png` 和 `model-mobile.png`，用 glTF 查看器打开 `web/test-results/twilight-model.glb`，旋转到背面确认网格和贴图连续。
 - 通过「视角」调节地形起伏，核对轮廓变化。改变海平面，核对水壳半径与港灯。星环倾角改变时确认前后遮挡，切换 2D / 3D 后撤销应完整恢复上一步。
-- 2D 的四张基准图保持独立，三维外观由浏览器交互和几何断言验证。移动端真机性能仍需单独测量。
+- 2D 的五张基准图保持独立，三维外观由浏览器交互和几何断言验证。移动端真机性能仍需单独测量。
 
 ## 已完成里程碑 · 暮潮星 2D 动态生态
 
 - 整球经纬图横向周期采样，纵向采到两极。默认 160 px 画面使用 512 × 257 纹理。每帧将海拔和港口位置投影到与输出同尺寸的天气缓冲，邻域采样继续按输出像素计算。
 - 每个周期自转 1 至 3 圈，涨落潮两次。航线、波光、夜云放电和极光都从同一相位取样。地表、云层、聚落或大气关闭时，相关效果同步停用。
 - 参考 PixelCore 的分材质色阶方法，分别限制海面、云顶、夜灯、球缘与极光的颜色变化。默认帧检查 RGB 色数和参考图，具体效果通过开关对照与整轮首尾检测验证。PixelCore 只用于开发时的图像分析。
+
+## 已完成里程碑 · 鲸眠星（`Whalefall`）
+
+- [冰盖](web/src/presets/glsl/whalefall-shelf.glsl)按球面三维 Voronoi 晶格和噪声生成，缓存键包含种子、分辨率、转角与冰板密度。海岸、断层、板面起伏和积雪由[合成通道](web/src/presets/glsl/whalefall-sea.glsl)按整像素邻域读出。参考 PixelCore 的分材质色阶，把叠加冰雾、波光和荧光后的颜色投影回调色板。
+- [巨鲸](web/src/presets/whale.ts)按球面轨迹和脊柱截面计算每帧的鳍、躯干、荧光和喷息。动态纹理从上到下写入，R 存视线深度，GB 存法线的屏幕分量，A 区分皮肤、荧光和冰晶。合成时与可见海面比较深度，导出保留越过球缘的喷息。轨迹根据种子和时间计算，可直接跳帧。
+- [预设定义](web/src/presets/whalefall.ts)声明开场时刻及可用时间点。缩放画布、切换预设和恢复上下文时，动态纹理由创建它的通道释放。时间定位只改变播放位置，重置回到鲸游帧。
 
 ## 后续可选方向
 

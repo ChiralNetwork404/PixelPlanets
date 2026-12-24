@@ -2,14 +2,28 @@
 
 **[打开在线编辑器](https://chiralnetwork404.github.io/PixelPlanets/)**　·　[构建与发布记录](https://github.com/ChiralNetwork404/PixelPlanets/actions/workflows/check-web.yml)
 
-在支持 WebGL 2 的浏览器中生成像素行星。顶部可切换「像素 2D」与「模型 3D」，两种视图共享种子、图层和配色。渲染、配方读写、透明 PNG 和静态 GLB 导出均在本地浏览器完成。
+在支持 WebGL 2 的浏览器中生成像素行星。三颗星均支持像素 2D，前两颗也可切换到模型 3D，两种视图共享种子、图层和配色。渲染、配方读写、透明 PNG 和静态 GLB 导出均在本地浏览器完成。
 
-根目录保留 [Deep-Fold 的 Godot 原版](https://github.com/Deep-Fold/PixelPlanets/tree/8ec6ee305527946ae415f4e7875587c974add273)。`web/` 下的 Three.js 编辑器有两颗行星。
+根目录保留 [Deep-Fold 的 Godot 原版](https://github.com/Deep-Fold/PixelPlanets/tree/8ec6ee305527946ae415f4e7875587c974add273)。`web/` 下的 Three.js 编辑器有三颗行星。
 
 - **无大气层行星（`NoAtmosphere`）** 在构建时读取原版 Godot 场景和外部着色器，并用 Godot 4.2.1 参考图做回归对照。
 - **暮潮星（`TwilightOcean`）** 是原创的海洋群岛行星。升高海平面可以淹没港湾、熄灭灯火，降低海平面后灯火在原位恢复。云层移动时会投下阴影，球缘可见一层薄大气。
+- **鲸眠星（`Whalefall`）** 是一颗覆盖着浮冰的海洋星球。鲸尾掠过时，浮游生物沿鲸道亮起。巨鲸在球缘换气，冰晶落入海中后，波纹向外扩散。
 
 [![暮潮星编辑器预览](web/docs/preview.png)](https://chiralnetwork404.github.io/PixelPlanets/)
+
+## 鲸眠星 · 60 秒冰海循环
+
+选「鲸眠星」或导入[鲸游配方](web/docs/whalefall.json)。初次进入和重置都从第 23 秒开始。点击画布顶部的时间点会暂停，按播放可以从该处继续。
+
+| 静海 · 0 秒 | 鲸游 · 23 秒 | 喷息 · 32.5 秒 | 下潜 · 38 秒 |
+| :---: | :---: | :---: | :---: |
+| ![静海](web/docs/whalefall-quiet.png) | ![鲸游](web/tests/whalefall.png) | ![喷息](web/docs/whalefall-spout.png) | ![下潜](web/docs/whalefall-dive.png) |
+
+- **看鲸**　在「参数」中把旋转角调到 0°。停在鲸游帧试着转到 180°，巨鲸会游到背面。改变光照可以观察鲸背和冰崖受光面的变化。
+- **调节冰海**　在「图层」中改变水深、冰盖范围、冰板密度、鲸身尺度和冰雾浓度。「配色」提供 12 个色位，导出的 PNG 保留球外喷息和透明背景。
+- **控制运动**　在「动态」中分别调整波光、浮冰、鲸游、荧光、喷息和冰雾。关闭鲸游会固定鲸身姿态并停用荧光和喷息，隐藏巨鲸图层可单独观赏冰海。低于 32 px 时隐藏巨鲸，低于 48 px 时隐藏漂移浮冰。
+- **离线体验**　在 `web/` 下执行 `node build/offline.mjs --whalefall`，用支持 WebGL 2 的浏览器打开生成的 `test-results/PixelPlanets-Whalefall.html`。
 
 ## 暮潮星 2D 动态生态
 
@@ -22,7 +36,7 @@
 
 ## 观察三维行星
 
-点预览区顶部的「模型 3D」，再打开右侧「视角」。也可以直接导入[带星环的暮潮星配方](web/docs/twilight-model.json)。拖动观察岛屿转到背面时的遮挡，把「地形起伏」调到零再调高，观察山脉如何改变球缘。无大气层行星的三维版使用球面陨石坑和凸起的坑缘，原 Godot 参考效果保留在 2D 模式。
+选择「无大气层行星」或「暮潮星」，点预览区顶部的「模型 3D」，再打开右侧「视角」。也可以直接导入[带星环的暮潮星配方](web/docs/twilight-model.json)。拖动观察岛屿转到背面时的遮挡，把「地形起伏」调到零再调高，观察山脉如何改变球缘。无大气层行星的三维版使用球面陨石坑和凸起的坑缘，原 Godot 参考效果保留在 2D 模式。
 
 ![开启星环的暮潮星三维编辑器](web/docs/model-preview.png)
 
@@ -48,7 +62,7 @@ npm run dev
 
 如果需要离线使用，可在 `web/` 下执行 `node build/offline.mjs`，用浏览器打开生成的 `test-results/PixelPlanets-3D.html`。执行 `node build/offline.mjs --twilight` 可生成直接打开暮潮星动态面板的 `test-results/PixelPlanets-Twilight.html`。离线版内嵌脚本、样式、星云背景、字体和图标，不会修改发布目录。
 
-打开终端输出的本地地址。编辑面板顶部可随时切换「无大气层行星」与「暮潮星」；点顶部「导入配方」可选择仓库内的 [web/docs/sunset.json](web/docs/sunset.json)（无大气层暖色示例）或 [web/docs/twilight-ocean.json](web/docs/twilight-ocean.json)（暮潮星示例），编辑器会先校验目标预设再自动切星并停在保存的那一帧，点击「播放」可继续动画。
+打开终端输出的本地地址。编辑面板顶部可随时切换三个预设。点顶部「导入配方」可选择仓库内的 [web/docs/sunset.json](web/docs/sunset.json)（无大气层暖色示例）或 [web/docs/twilight-ocean.json](web/docs/twilight-ocean.json)（暮潮星示例），编辑器会先校验目标预设再自动切星并停在保存的那一帧，点击「播放」可继续动画。
 
 ## 编辑一颗行星
 
@@ -61,7 +75,7 @@ npm run dev
 手动输入数字或色值后按回车或移开焦点确认。切换模式也可撤销。回到 2D 时分辨率最高为 256 px，未改动分辨率就切回 3D 会恢复之前的高清尺寸。每颗星独立维护各自的编辑状态与最多 60 步撤销 / 重做历史（`Ctrl / ⌘ + Z` 和 `Ctrl / ⌘ + Shift + Z`），切换星球不会丢失之前的编辑进度。连续拖动算一步。
 
 - **保存 PNG** 只导出透明背景上的行星，图片边长与像素分辨率一致。没有有效图层时不能保存，完全透明的帧也会被拦截。
-- **保存配方** 将预设标识、种子、角度、光照、播放速度、动画时间、各层参数、可见性和配色写入本地 JSON（上限 64 KiB）。经典像素配方使用第 1 版，模型配方使用第 2 版。带动态设置的暮潮星使用第 3 版，包含效果开关和数值。导入第 1 版暮潮星配方会还原经典画面。导入跨预设配方时先完成全量校验，成功绘制首帧后才切换到对应天体。校验或着色器编译失败时保留当前画面和历史。
+- **保存配方** 将预设标识、种子、角度、光照、播放速度、动画时间、各层参数、可见性和配色写入本地 JSON（上限 64 KiB）。经典像素配方使用第 1 版，模型配方使用第 2 版。带动态设置的暮潮星和鲸眠星使用第 3 版，包含效果开关和数值。导入第 1 版暮潮星配方会还原经典画面。导入跨预设配方时先完成全量校验，成功绘制首帧后才切换到对应天体。校验或着色器编译失败时保留当前画面和历史。
 - **导入 / 导出 HEX** 接受每行一个色值，也可用空格或逗号分隔，颜色总数与顺序随当前激活预设自动适配。
 
 ## 运行 Godot 原版
@@ -78,9 +92,10 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-- `npm test` 执行 31 项单元测试（覆盖 Godot 场景转换、GLSL 3 天体核心库展开、多通道离屏拓扑校验、双星会话隔离与跨预设配方校验）、TypeScript 严格类型检查并构建到 `web/dist/`。运行 `npm run preview` 可预览生产包。
+- `npm test` 执行 35 项单元测试（覆盖 Godot 场景转换、GLSL 3 天体核心库展开、多通道离屏拓扑校验、双星会话隔离与跨预设配方校验）、TypeScript 严格类型检查并构建到 `web/dist/`。运行 `npm run preview` 可预览生产包。
 - 本机已安装 Chrome 时可跳过 Chromium 下载。PowerShell 中先设置 `$env:BROWSER_CHANNEL = 'chrome'` 再运行浏览器测试。
-- 浏览器测试将「无大气层行星」导出的透明 PNG 与 Godot 的[默认画面](web/tests/no-atmosphere.png)和[编辑画面](web/tests/no-atmosphere-edited.png)逐像素比较，将「暮潮星」与[经典参考帧](web/tests/twilight-ocean.png)和[动态参考帧](web/tests/twilight-motion.png)对照，并检查潮位与灯光、光照经过球心、60 秒循环相邻帧、12～256 px 透明轮廓、静态停绘、编译失败回退、两颗星的 WebGL 上下文恢复及窄屏布局。连续往返切星 10 次后检查几何体、纹理和程序计数。截图保存在 `web/test-results/`。
+- 浏览器测试将「无大气层行星」导出的透明 PNG 与 Godot 的[默认画面](web/tests/no-atmosphere.png)和[编辑画面](web/tests/no-atmosphere-edited.png)逐像素比较，将「暮潮星」与[经典参考帧](web/tests/twilight-ocean.png)和[动态参考帧](web/tests/twilight-motion.png)对照，并检查潮位与灯光、光照经过球心、60 秒循环相邻帧、12～256 px 透明轮廓、静态停绘、编译失败回退、三颗星的 WebGL 上下文恢复及窄屏布局。连续往返切星 10 次后检查几何体、纹理和程序计数。截图保存在 `web/test-results/`。
+- [鲸眠星浏览器测试](web/tests/whalefall.mjs) 对照[鲸游参考帧](web/tests/whalefall.png)，检查六个动态开关、球缘喷息、背面遮挡、循环首尾、分辨率切换、地形缓存及跨星导入。
 - [三维浏览器测试](web/tests/model.mjs) 检查着色器失败回退、环绕撤销、地形改变轮廓、海平面和港灯、星环、缓存、视角配方、跨模式恢复与资源计数。直接解析下载的 GLB 文件，确认存在真实顶点位移和内嵌 PNG 纹理。
 - 图像对照允许 RGB 任一通道误差大于 1 的可见像素不超过全图的 1%。旧星透明度必须一致，新星的透明边界必须一致，半透明区域的 Alpha 值允许相差 1。
 

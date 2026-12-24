@@ -1,0 +1,92 @@
+{
+  "version": 3,
+  "preset": "Whalefall",
+  "seconds": 23,
+  "settings": {
+    "seed": 731,
+    "pixels": 208,
+    "speed": 1,
+    "rotation": 0,
+    "light": [
+      0.26,
+      0.29
+    ],
+    "dither": true,
+    "layers": {
+      "Ocean": {
+        "visible": true,
+        "colors": [
+          "#0c1535",
+          "#183562",
+          "#26bbcd"
+        ],
+        "params": {
+          "depth": 55
+        }
+      },
+      "Ice": {
+        "visible": true,
+        "colors": [
+          "#526aab",
+          "#83c9df",
+          "#d5f3f4",
+          "#fff3dc"
+        ],
+        "params": {
+          "extent": 50,
+          "breakup": 4.6
+        }
+      },
+      "Whale": {
+        "visible": true,
+        "colors": [
+          "#101933",
+          "#b6e5ff",
+          "#52f5d1"
+        ],
+        "params": {
+          "size": 100
+        }
+      },
+      "Mist": {
+        "visible": true,
+        "colors": [
+          "#bc9beb",
+          "#a5fcff"
+        ],
+        "params": {
+          "density": 62
+        }
+      }
+    },
+    "motion": {
+      "enabled": true,
+      "effects": {
+        "glints": {
+          "enabled": true,
+          "value": 70
+        },
+        "floes": {
+          "enabled": true,
+          "value": 72
+        },
+        "swim": {
+          "enabled": true,
+          "value": 85
+        },
+        "glow": {
+          "enabled": true,
+          "value": 88
+        },
+        "spout": {
+          "enabled": true,
+          "value": 90
+        },
+        "mist": {
+          "enabled": true,
+          "value": 60
+        }
+      }
+    }
+  }
+}

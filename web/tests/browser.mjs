@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { checkContextRestore } from './browser-helpers.mjs'
+import { testWhalefall } from './whalefall.mjs'
 import { testModels } from './model.mjs'
 import { testEditor } from './editor.mjs'
 import { testTwilightOcean } from './twilight-ocean.mjs'
@@ -77,6 +78,7 @@ try {
   await compare(actual, 'no-atmosphere.png')
   await testEditor(page, savePNG, actual, compare)
   await testTwilightOcean(page, savePNG, actual, errors)
+  await testWhalefall(page, savePNG, actual)
   await page.locator('#seed').fill('172')
   assert.ok(await savePNG() !== actual, '种子应改变画面')
   await page.locator('#pixels').fill('64')

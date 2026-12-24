@@ -244,7 +244,8 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
         renderer.setRenderTarget(null)
       },
       dispose() {
-        for (const { scene, mesh, material, renderTarget } of compiled) {
+        for (const { scene, mesh, material, renderTarget, spec, uniforms } of compiled) {
+          spec.disposeUniforms?.(uniforms)
           scene.remove(mesh)
           material.dispose()
           renderTarget?.dispose()

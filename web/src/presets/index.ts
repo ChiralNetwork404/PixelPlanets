@@ -7,6 +7,9 @@ import twilightFieldSource from './glsl/twilight-field.glsl?raw'
 import twilightLifeSource from './glsl/twilight-life.glsl?raw'
 import { createNoAtmospherePreset } from './no-atmosphere.ts'
 import { createTwilightOceanPreset } from './twilight-ocean.ts'
+import shelf from './glsl/whalefall-shelf.glsl?raw'
+import sea from './glsl/whalefall-sea.glsl?raw'
+import { createWhalefallPreset } from './whalefall.ts'
 import type { PresetDefinition } from './types.ts'
 
 export const noAtmospherePreset = { ...createNoAtmospherePreset(noAtmosphereLayers), model: lunarModel }
@@ -24,4 +27,5 @@ export const twilightOceanPreset = {
 export const PRESETS: readonly PresetDefinition[] = [
   noAtmospherePreset,
   twilightOceanPreset,
+  createWhalefallPreset(shelf, sea, CELESTIAL_GLSL),
 ]
