@@ -1,3 +1,4 @@
+import { lunarModel, twilightModel } from '../model/worlds.ts'
 import noAtmosphereLayers from 'virtual:planet'
 import { CELESTIAL_GLSL } from './glsl/index.ts'
 import twilightCloudsSource from './glsl/twilight-clouds.glsl?raw'
@@ -7,13 +8,16 @@ import { createNoAtmospherePreset } from './no-atmosphere.ts'
 import { createTwilightOceanPreset } from './twilight-ocean.ts'
 import type { PresetDefinition } from './types.ts'
 
-export const noAtmospherePreset = createNoAtmospherePreset(noAtmosphereLayers)
-export const twilightOceanPreset = createTwilightOceanPreset(
-  twilightFieldSource,
-  twilightCloudsSource,
-  twilightCompositeSource,
-  CELESTIAL_GLSL,
-)
+export const noAtmospherePreset = { ...createNoAtmospherePreset(noAtmosphereLayers), model: lunarModel }
+export const twilightOceanPreset = {
+  model: twilightModel,
+  ...createTwilightOceanPreset(
+    twilightFieldSource,
+    twilightCloudsSource,
+    twilightCompositeSource,
+    CELESTIAL_GLSL,
+  ),
+}
 
 export const PRESETS: readonly PresetDefinition[] = [
   noAtmospherePreset,

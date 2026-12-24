@@ -1,3 +1,4 @@
+import type { ModelView } from './model/view.ts'
 import type { Layer } from '../build/godot.ts'
 import { toHex } from './palette.ts'
 import { defaultsFromSchema, type PresetSchema } from './presets/types.ts'
@@ -10,6 +11,7 @@ export type Settings = {
   rotation: number
   light: [number, number]
   dither: boolean
+  view?: ModelView
   layers: Record<string, LayerState>
 }
 
@@ -87,10 +89,13 @@ export function createEditor(defaults: Settings, cycle: number = cycleSeconds) {
     redo.length = 0
   }
 
-  function restore(from: Frame[], to: Frame[]) {
-    group = undefined
-    const frame = from.pop()
+  function restore(from: Frame[], to: Frame[], preview?: (candidate: Frame) => void) {
+    const frame = from.at(-1)
     if (frame) {
+      // 跨管线撤销也须先成功绘制。失败时保留两个栈和当前编辑分组。
+      preview?.(frame)
+      group = undefined
+      from.pop()
       to.push(current)
       current = frame
     }
@@ -112,8 +117,8 @@ export function createEditor(defaults: Settings, cycle: number = cycleSeconds) {
     endEdit() { group = undefined },
     restoreFrame(frame: Frame) { replace({ settings: structuredClone(frame.settings), seconds: frame.seconds }) },
     reset() { replace({ settings: structuredClone(base), seconds: 0 }) },
-    undo() { restore(undo, redo) },
-    redo() { restore(redo, undo) },
+    undo(preview?: (candidate: Frame) => void) { restore(undo, redo, preview) },
+    redo(preview?: (candidate: Frame) => void) { restore(redo, undo, preview) },
   }
 }
 

@@ -1,5 +1,5 @@
 import {
-  GLSL3, HalfFloatType, Mesh, NearestFilter, NoBlending, NormalBlending, OrthographicCamera,
+  type Camera, GLSL3, HalfFloatType, Mesh, NearestFilter, NoBlending, NormalBlending, OrthographicCamera,
   PlaneGeometry, Scene, ShaderMaterial, UnsignedByteType, WebGLRenderer, WebGLRenderTarget,
 } from 'three'
 import type { Layer } from '../build/godot.ts'
@@ -14,13 +14,7 @@ import {
 } from './presets/types.ts'
 import { cycleSeconds as defaultCycleSeconds, type Frame, type Settings } from './state.ts'
 import { toRGBA } from './palette.ts'
-
-type MountedStage = {
-  prepare: () => void
-  configure: (settings: Settings) => void
-  draw: (seconds: number) => void
-  dispose: () => void
-}
+import type { MountedStage } from './stage.ts'
 
 export type RendererStats = {
   geometries: number
@@ -45,12 +39,12 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
     shaderError = new Error('着色器编译失败，请尝试其他浏览器或更新显卡驱动。')
   }
 
-  function prepareScene(scene: Scene, target: WebGLRenderTarget | null) {
+  function prepareScene(scene: Scene, target: WebGLRenderTarget | null, lens: Camera = camera) {
     renderer.setRenderTarget(target)
     if (target && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
       throw new Error('无法创建行星所需的离屏缓冲。')
     }
-    renderer.compile(scene, camera)
+    renderer.compile(scene, lens)
   }
 
   function ensureCanvasSize(pixels: number) {
@@ -258,11 +252,17 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
     }
   }
 
+  function createStage(pipeline: RenderPipeline, cycle: number): MountedStage {
+    switch (pipeline.kind) {
+      case 'layers': return mountLayerStack(pipeline, cycle)
+      case 'multipass': return mountMultiPass(pipeline, cycle)
+      case 'model': return pipeline.mount({ renderer, plane, prepareScene, ensureCanvasSize }, cycle)
+    }
+  }
+
   function mount(pipeline: RenderPipeline, cycleSeconds: number = defaultCycleSeconds, frame?: Frame) {
     if (gl.isContextLost()) throw new Error('正在恢复画面，请稍后重试。')
-    const next = pipeline.kind === 'layers'
-      ? mountLayerStack(pipeline, cycleSeconds)
-      : mountMultiPass(pipeline, cycleSeconds)
+    const next = createStage(pipeline, cycleSeconds)
     try {
       shaderError = undefined
       if (frame) next.configure(frame.settings)
@@ -318,7 +318,16 @@ export function createPlanetRenderer(canvas: HTMLCanvasElement) {
     renderer.dispose()
   }
 
-  return { mount, configure, draw, hasVisiblePixels, stats, dispose }
+  function snapshot() {
+    if (gl.isContextLost() || !stage?.snapshot) throw new Error('当前无法导出三维模型。')
+    shaderError = undefined
+    const model = stage.snapshot()
+    if (shaderError) throw shaderError
+    if (gl.isContextLost()) throw new Error('导出时 WebGL 上下文丢失，请恢复后重试。')
+    return model
+  }
+
+  return { mount, configure, draw, hasVisiblePixels, snapshot, stats, dispose }
 }
 
 export type PlanetRenderer = ReturnType<typeof createPlanetRenderer>

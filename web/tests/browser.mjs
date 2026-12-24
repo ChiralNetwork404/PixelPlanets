@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { checkContextRestore } from './browser-helpers.mjs'
+import { testModels } from './model.mjs'
 import { testEditor } from './editor.mjs'
 import { testTwilightOcean } from './twilight-ocean.mjs'
 
@@ -105,6 +106,8 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log('PNG、交互、暂停渲染和窄屏布局检查通过')
+  await testModels(page, savePNG, actual)
+  assert.deepEqual(errors, [])
 } finally {
   await browser?.close()
   await server.close()

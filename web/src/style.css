@@ -78,7 +78,7 @@ main {
   filter: blur(20px);
 }
 .status, .toolbar { position: absolute; left: 28px; color: #bcc2dc; font-size: 13px }
-.status { top: 25px; gap: 9px }
+.status { top: 25px; gap: 9px; pointer-events: none }
 .status i { width: 7px; height: 7px; border-radius: 50%; background: #8ce4cc; box-shadow: 0 0 9px #60fedd70 }
 .paused i { background: var(--muted); box-shadow: none }
 .toolbar { bottom: 24px; right: 24px }
@@ -336,4 +336,73 @@ footer b { padding: 0 5px }
   form { padding: 15px }
   footer > span:nth-child(2) { display: none }
   dialog { padding: 16px }
+}
+
+/* 三维视图工具不进入导出画布 */
+.modes, .tools {
+  display: flex;
+  align-items: center;
+  border: 1px solid #414664;
+  border-radius: 11px;
+  background: #101329dc;
+  padding: 3px;
+  gap: 3px;
+}
+.modes {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.modes button, .tools button {
+  background: transparent;
+  height: 32px;
+  border: none;
+  border-radius: 7px;
+  color: #bac0df;
+  padding: 0 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.modes svg { width: 15px; height: 15px }
+.tools button { min-width: 32px; padding: 0 8px }
+.modes button:hover, .tools button:hover:enabled { background: #292c46 }
+.modes button[aria-pressed=true], .tools button[aria-pressed=true] {
+  background: #37345b;
+  color: #dfd6ff;
+  box-shadow: inset 0 0 0 1px #a892ff40;
+}
+.modes[hidden], .tools[hidden] { display: none }
+#home-view { font: 13px ui-monospace, monospace; min-width: 50px }
+#planet.orbit { cursor: grab }
+#planet.orbit:active { cursor: grabbing }
+.preview.model #planet { width: min(92cqw, 74cqh) }
+#view-sliders { display: contents }
+#view p { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.6 }
+#view { align-content: start; gap: 9px }
+#view .field { gap: 3px }
+#reset-view { font-size: 14px; height: 34px }
+#view[hidden] { display: none }
+[role=tablist]:has(#tab-view:not([hidden])) { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.exports { display: flex; gap: 10px }
+.exports button { flex: 1; height: 46px }
+#save-model { color: #dacfff; background-color: #2f2949; border-color: #615484 }
+#save-model:hover:enabled { background-color: #3d345e }
+@container (max-width: 530px) {
+  .modes { left: 14px; transform: none; top: 12px }
+  .status { top: auto; bottom: 62px; left: 14px }
+  .model .status { top: 60px; bottom: auto; left: 15px }
+  .modes button { padding: 0 8px; height: 30px; gap: 6px }
+  .toolbar { left: 12px; right: 12px; bottom: 12px }
+  .tools button span { display: none }
+  .history { top: 13px; right: 12px }
+  .preview.model #planet { width: min(94cqw, 68cqh) }
+}
+@container (max-width: 345px) {
+  .modes svg { display: none }
+  .tools { padding: 2px; gap: 0 }
+  .tools button { padding: 0 4px; min-width: 30px }
+  #home-view { min-width: 41px }
+  #play { padding: 0 8px; gap: 4px; font-size: 12px }
+  .toolbar { left: 8px; right: 8px; bottom: 8px }
 }

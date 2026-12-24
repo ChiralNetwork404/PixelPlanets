@@ -1,3 +1,4 @@
+import { defaultView, modelPixels, viewLimits } from './model/view.ts'
 import type { PresetSchema } from './presets/types.ts'
 import { limits, paletteOf, setPalette, type Editor, type Settings } from './state.ts'
 import { notify } from './notice.ts'
@@ -14,13 +15,15 @@ export function bindTabs(signal: AbortSignal) {
       document.getElementById(button.getAttribute('aria-controls')!)!.hidden = !selected
     }
   }
-  buttons.forEach((button, index) => {
+  buttons.forEach(button => {
     button.addEventListener('click', () => select(button), { signal })
     button.addEventListener('keydown', event => {
-      const target = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: buttons.length - 1 }
+      const visible = buttons.filter(item => !item.hidden)
+      const index = visible.indexOf(button)
+      const target = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: visible.length - 1 }
       if (!Object.hasOwn(target, event.key)) return
       event.preventDefault()
-      const active = buttons[(target[event.key as keyof typeof target] + buttons.length) % buttons.length]
+      const active = visible[(target[event.key as keyof typeof target] + visible.length) % visible.length]
       select(active)
       active.focus()
     }, { signal })
@@ -128,7 +131,7 @@ export function bindControls(
     const decimals = String(range.step).split('.')[1]?.length ?? 0
     sync.push(state => {
       const value = get(state)
-      const progress = (value - range.min) / (range.max - range.min)
+      const progress = (value - range.min) / (Number(field.max) - range.min)
       field.style.setProperty('--progress', progress * 100 + '%')
       output.value = value.toFixed(decimals) + unit
     })
@@ -140,6 +143,28 @@ export function bindControls(
   sliders.replaceChildren()
   layers.replaceChildren()
   colors.replaceChildren()
+
+  const viewSliders = document.getElementById('view-sliders')!
+  viewSliders.replaceChildren()
+  const viewTab = document.getElementById('tab-view')!
+  sync.push(state => {
+    viewTab.hidden = !state.view
+    if (!state.view && viewTab.getAttribute('aria-selected') === 'true') document.getElementById('tab-basic')!.click()
+    input('pixels').max = String(state.view ? modelPixels.max : limits.pixels.max)
+  })
+  const labels = { yaw: '方位角', pitch: '俯仰角', zoom: '缩放', relief: '地形起伏', ringTilt: '星环倾角' }
+  for (const key of Object.keys(labels) as (keyof typeof viewLimits)[]) {
+    const parent = key === 'ringTilt' ? document.getElementById('ring-tilt')! : viewSliders
+    if (key === 'ringTilt') parent.replaceChildren()
+    slider(parent, 'view-' + key, labels[key], viewLimits[key],
+      state => (state.view ?? defaultView)[key],
+      (state, value) => { if (state.view) state.view[key] = value },
+      key === 'yaw' || key === 'pitch' || key === 'ringTilt' ? '°' : '%')
+  }
+  bind(input('view-rings'), state => String(!!state.view?.rings), (state, control) => {
+    if (state.view) state.view.rings = control.checked
+  })
+  sync.push(state => { document.getElementById('ring-tilt')!.hidden = !state.view?.rings })
 
   const seed = input('seed')
   Object.assign(seed, limits.seed)

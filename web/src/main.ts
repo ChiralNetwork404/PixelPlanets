@@ -1,9 +1,12 @@
 import { createPlanetRenderer, type RendererStats } from './planet.ts'
 import { PRESETS } from './presets/index.ts'
 import { previewModeFor, type PreviewMode, type PresetDefinition } from './presets/types.ts'
-import { createSessionManager, type Frame } from './state.ts'
+import { createSessionManager, limits, type Frame } from './state.ts'
 import { bindControls, bindTabs, renderPresetSwitcher } from './controls.ts'
-import { bindFiles } from './files.ts'
+import { bindNavigation } from './model/navigation.ts'
+import { defaultView, type ModelView } from './model/view.ts'
+import { encodeModel } from './model/export.ts'
+import { bindFiles, downloadBlob } from './files.ts'
 import { hideNotice, notify } from './notice.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#planet')!
@@ -38,6 +41,8 @@ function start(initialPresets: readonly PresetDefinition[]) {
   let last = 0
   let frame = 0
   let lost = false
+  let exporting = false
+  const lastViews = new Map<string, { view: ModelView; pixels: number }>()
   let mode: PreviewMode = 'empty'
 
   function tick(now: number) {
@@ -66,6 +71,11 @@ function start(initialPresets: readonly PresetDefinition[]) {
     button('save').disabled = lost || mode === 'empty'
   }
 
+  function syncExport() {
+    button('save-model').hidden = !sessions.editor.settings.view
+    button('save-model').disabled = exporting || lost || mode === 'empty'
+  }
+
   function syncUI(restart = false) {
     syncControls()
     button('undo').disabled = !sessions.editor.canUndo
@@ -76,6 +86,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
       document.getElementById('empty')!.hidden = mode !== 'empty'
       playback(playing)
     }
+    syncExport()
   }
 
   function drawFrame({ settings, seconds }: Frame) {
@@ -95,27 +106,43 @@ function start(initialPresets: readonly PresetDefinition[]) {
     document.title = 'PixelPlanets · ' + active.title
     document.getElementById('planet-subtitle')!.textContent = active.subtitle
     document.getElementById('planet-name')!.textContent = active.title
-    canvas.setAttribute('aria-label', active.title + '，可拖动或用方向键调整光照')
+    document.querySelector<HTMLElement>('.modes')!.hidden = !active.model
 
     renderPresetSwitcher(sessions.presets, active.id, switchPreset, presetEvents.signal)
-    syncControls = bindControls(sessions.editor, sessions.defaults, active, refresh, presetEvents.signal)
+    const controls = bindControls(sessions.editor, sessions.defaults, active, refresh, presetEvents.signal)
+    const navigation = bindNavigation(canvas, sessions.editor, active.title, refresh, presetEvents.signal)
+    syncControls = () => { controls(); navigation() }
     syncHexGuide()
   }
 
-  // 先绘制候选帧。成功前保留旧会话、历史、播放意图和事件绑定。
-  function activate(id: string, recipe?: Frame) {
+  function pipelineFor(preset: PresetDefinition, frame: Frame) {
+    if (!frame.settings.view) return preset.pipeline
+    if (!preset.model) throw new Error('此预设不支持三维视图。')
+    return preset.model
+  }
+
+  // 切星、切模式、导入和跨模式撤销都在修改会话前验证候选帧。
+  function preview(candidate: Frame, preset = sessions.active) {
     if (lost) throw new Error('正在恢复画面，请稍后重试。')
+    const previous = sessions.editor
+    const pipeline = pipelineFor(preset, candidate)
+    try {
+      if (pipeline === pipelineFor(sessions.active, previous)) drawFrame(candidate)
+      else planet.mount(pipeline, preset.cycleSeconds, candidate)
+    } catch (error) {
+      drawFrame(previous)
+      throw error
+    }
+    if (previous.settings.view && !candidate.settings.view) {
+      lastViews.set(sessions.active.id, { view: previous.settings.view, pixels: previous.settings.pixels })
+    }
+  }
+
+  function activate(id: string, recipe?: Frame) {
     const { preset, editor } = sessions.getSession(id)
     const switching = id !== sessions.active.id
     if (!switching && !recipe) return
-    try {
-      if (switching) planet.mount(preset.pipeline, preset.cycleSeconds, recipe ?? editor)
-      else drawFrame(recipe!)
-    } catch (error) {
-      // 准备候选帧时画布尺寸可能改变，按原时间重新绘制旧星。
-      drawFrame(sessions.editor)
-      throw error
-    }
+    preview(recipe ?? editor, preset)
     if (recipe) {
       sessions.applyRecipe({ presetId: id, settings: recipe.settings, seconds: recipe.seconds })
       playing = false
@@ -137,64 +164,69 @@ function start(initialPresets: readonly PresetDefinition[]) {
   const syncHexGuide = bindFiles(sessions, recipe => activate(recipe.presetId, recipe), refresh, signal)
 
   function change(action: () => void) {
-    action()
-    refresh()
+    try {
+      action()
+      syncUI()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '无法切换画面。', true)
+    }
   }
-  button('undo').addEventListener('click', () => change(() => sessions.editor.undo()), { signal })
-  button('redo').addEventListener('click', () => change(() => sessions.editor.redo()), { signal })
-  button('reset-settings').addEventListener('click', () => change(() => sessions.editor.reset()), { signal })
+
+  function replace(next: Frame) {
+    preview(next)
+    sessions.editor.restoreFrame(next)
+  }
+
+  function setModel(model: boolean) {
+    const { settings, seconds } = sessions.editor
+    if (model === !!settings.view) return
+    const next = structuredClone(settings)
+    if (model) {
+      const last = lastViews.get(sessions.active.id)
+      next.view = { ...(last?.view ?? defaultView) }
+      // 只有离开高清模型导致分辨率被截断时，才恢复先前大于 256 的值。
+      if (last && last.pixels > limits.pixels.max && next.pixels === limits.pixels.max) {
+        next.pixels = last.pixels
+      }
+    } else {
+      delete next.view
+      next.pixels = Math.min(next.pixels, limits.pixels.max)
+    }
+    change(() => replace({ settings: next, seconds }))
+  }
+  const undo = () => change(() => sessions.editor.undo(preview))
+  const redo = () => change(() => sessions.editor.redo(preview))
+  button('mode-pixel').addEventListener('click', () => setModel(false), { signal })
+  button('mode-model').addEventListener('click', () => setModel(true), { signal })
+  button('undo').addEventListener('click', undo, { signal })
+  button('redo').addEventListener('click', redo, { signal })
+  button('reset-settings').addEventListener('click', () => change(() => {
+    const settings = structuredClone(sessions.defaults)
+    if (sessions.editor.settings.view) settings.view = { ...defaultView }
+    replace({ settings, seconds: 0 })
+  }), { signal })
   document.addEventListener('keydown', event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || document.querySelector('dialog[open]')) return
     if (event.target instanceof HTMLInputElement && ['text', 'number'].includes(event.target.type)) return
     const key = event.key.toLowerCase()
     if (key !== 'z' && key !== 'y') return
     event.preventDefault()
-    change(() => (key === 'y' || event.shiftKey ? sessions.editor.redo() : sessions.editor.undo()))
+    if (key === 'y' || event.shiftKey) redo()
+    else undo()
   }, { signal })
 
-  const percent = (n: number) => Math.round(Math.max(0, Math.min(n, 1)) * 100) / 100
-  function setLight(x: number, y: number) {
-    const [a, b] = [percent(x), percent(y)]
-    const current = sessions.editor.settings.light
-    if (a === current[0] && b === current[1]) return
-    sessions.editor.edit(state => { state.light = [a, b] }, 'light')
-    refresh()
-  }
-
-  function drag(event: PointerEvent) {
-    if (!canvas.hasPointerCapture(event.pointerId)) return
-    const rect = canvas.getBoundingClientRect()
-    setLight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
-  }
-  canvas.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return
-    canvas.setPointerCapture(event.pointerId)
-    drag(event)
-  }, { signal })
-  canvas.addEventListener('pointermove', drag, { signal })
-  canvas.addEventListener('lostpointercapture', () => sessions.editor.endEdit(), { signal })
-  canvas.addEventListener('keydown', event => {
-    const arrows: Record<string, number[]> = {
-      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
-    }
-    if (!Object.hasOwn(arrows, event.key)) return
-    event.preventDefault()
-    const [dx, dy] = arrows[event.key]
-    const [x, y] = sessions.editor.settings.light
-    setLight(x + dx * 0.01, y + dy * 0.01)
-  }, { signal })
-  canvas.addEventListener('keyup', () => sessions.editor.endEdit(), { signal })
   play.addEventListener('click', () => playback(!playing), { signal })
   document.addEventListener('visibilitychange', () => playback(playing), { signal })
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault()
     lost = true
     playback(playing)
+    syncExport()
   }, { signal })
   canvas.addEventListener('webglcontextrestored', () => {
     try {
       // 上下文恢复后原缓存中的 GPU 数据已失效，必须重建所有离屏纹理。
-      planet.mount(sessions.active.pipeline, sessions.active.cycleSeconds, sessions.editor)
+      planet.mount(pipelineFor(sessions.active, sessions.editor), sessions.active.cycleSeconds, sessions.editor)
       lost = false
       syncUI(true)
     } catch (error) {
@@ -216,6 +248,24 @@ function start(initialPresets: readonly PresetDefinition[]) {
     link.click()
   }, { signal })
 
+  button('save-model').addEventListener('click', async () => {
+    exporting = true
+    syncExport()
+    const name = sessions.active.id + '-' + sessions.editor.settings.seed + '.glb'
+    try {
+      // 先冻结点击时刻的几何和材质，再异步编码。动态加载导出器不阻塞初始预览。
+      const blob = await encodeModel(planet.snapshot())
+      if (signal.aborted) return
+      downloadBlob(name, blob)
+      notify('已导出静态 GLB 模型，光照与配色已烘焙')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '无法导出三维模型。', true)
+    } finally {
+      exporting = false
+      syncExport()
+    }
+  }, { signal })
+
   function dispose() {
     presetEvents?.abort()
     appEvents.abort()
@@ -228,7 +278,7 @@ function start(initialPresets: readonly PresetDefinition[]) {
   }, { signal })
   import.meta.hot?.dispose(dispose)
 
-  planet.mount(sessions.active.pipeline, sessions.active.cycleSeconds, sessions.editor)
+  planet.mount(pipelineFor(sessions.active, sessions.editor), sessions.active.cycleSeconds, sessions.editor)
   bindActivePreset()
   syncUI(true)
 

@@ -13,18 +13,8 @@ uniform float u_land_scale;
 
 const float BASE_SEA_LEVEL = 0.50;
 
-void main() {
-  vec2 pUv = pixelCenterUv(vUv, u_pixels);
-  float bodyRadius = adaptiveBodyRadius(u_pixels, 1.5);
-  vec3 nView;
-  float radialRatio;
-  if (!intersectPlanetSphere(pUv, bodyRadius, nView, radialRatio)) {
-    fragColor = vec4(0.0);
-    return;
-  }
-
-  // 真三维经度自转 + 轴倾角：旋转角度时群岛真实绕向星球背面，跨经线零接缝
-  vec3 nBody = rotatePlanetBody(nView, u_rotation, AXIAL_TILT);
+// 屏幕半球与三维模型共用同一套海拔、港口采样函数。局部坐标 Y 向下。
+vec2 twilightField(vec3 nBody) {
   int terrainOctaves = u_pixels < 28.0 ? 3 : (u_pixels < 72.0 ? 4 : 5);
 
   // 1. 海洋主导的群岛与海沟高度场：压低海盆基底，突出弧形群岛与易被涨潮切断的低洼地峡
@@ -57,5 +47,22 @@ void main() {
     harbor = clamp(max(mainCluster * 0.94 + 0.06 * step(0.02, mainCluster), singleLamp), 0.0, 1.0);
   }
 
-  fragColor = vec4(h, harbor, 0.0, max(nView.z, 0.008));
+  return vec2(h, harbor);
 }
+
+#ifndef PLANET_ATLAS
+void main() {
+  vec2 pUv = pixelCenterUv(vUv, u_pixels);
+  float bodyRadius = adaptiveBodyRadius(u_pixels, 1.5);
+  vec3 nView;
+  float radialRatio;
+  if (!intersectPlanetSphere(pUv, bodyRadius, nView, radialRatio)) {
+    fragColor = vec4(0.0);
+    return;
+  }
+
+  // 真三维经度自转 + 轴倾角：旋转角度时群岛真实绕向星球背面，跨经线零接缝
+  vec3 nBody = rotatePlanetBody(nView, u_rotation, AXIAL_TILT);
+  fragColor = vec4(twilightField(nBody), 0.0, max(nView.z, 0.008));
+}
+#endif

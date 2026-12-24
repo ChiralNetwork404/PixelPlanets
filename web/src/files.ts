@@ -5,7 +5,11 @@ import { paletteOf, setPalette, type SessionManager } from './state.ts'
 import { notify } from './notice.ts'
 
 function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+  downloadBlob(name, new Blob([text], { type }))
+}
+
+export function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.download = name
   link.href = url

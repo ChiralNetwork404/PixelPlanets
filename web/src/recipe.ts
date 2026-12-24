@@ -1,7 +1,7 @@
+import { modelPixels, viewLimits, type ModelView } from './model/view.ts'
 import type { ParamControl, PresetSchema } from './presets/types.ts'
 import { layerControls, limits, type Settings } from './state.ts'
 
-const version = 1
 const defaultPreset = 'NoAtmosphere'
 const timeRange = { min: 0, max: 1e9 }
 const lightRange = { min: 0, max: 1 }
@@ -32,7 +32,7 @@ function numeric(value: unknown, label: string, range: { min: number; max: numbe
 
 export function encodeRecipe(settings: Settings, seconds: number, preset: string = defaultPreset): string {
   numeric(seconds, '动画时间（秒）', timeRange)
-  return JSON.stringify({ version, preset, seconds, settings }, null, 2)
+  return JSON.stringify({ version: settings.view ? 2 : 1, preset, seconds, settings }, null, 2)
 }
 
 function parseJsonEnvelope(text: string) {
@@ -43,7 +43,7 @@ function parseJsonEnvelope(text: string) {
     throw new Error('无法解析配方，请选择有效的 JSON 文件。')
   }
   const recipe = fields(data, ['version', 'preset', 'seconds', 'settings'], '配方')
-  if (recipe.version !== version) throw new Error('不支持此配方版本，请使用第 1 版配方。')
+  if (recipe.version !== 1 && recipe.version !== 2) throw new Error('不支持此配方版本，请使用第 1 或第 2 版配方。')
   return recipe
 }
 
@@ -57,9 +57,25 @@ function validateSettingsPayload(
   rawSettings: unknown,
   rawSeconds: unknown,
   layerSpecs: readonly LayerValidationSpec[],
+  model = false,
 ): { settings: Settings; seconds: number } {
   const seconds = numeric(rawSeconds, '动画时间（秒）', timeRange)
-  const input = fields(rawSettings, ['seed', 'pixels', 'speed', 'rotation', 'light', 'dither', 'layers'], '行星设置')
+  const keys = ['seed', 'pixels', 'speed', 'rotation', 'light', 'dither', 'layers']
+  if (model) keys.push('view')
+  const input = fields(rawSettings, keys, '行星设置')
+  let view: ModelView | undefined
+  if (model) {
+    const camera = fields(input.view, [...Object.keys(viewLimits), 'rings'], '三维视图')
+    if (typeof camera.rings !== 'boolean') throw new Error('星环开关必须是布尔值。')
+    view = {
+      yaw: numeric(camera.yaw, '方位角', viewLimits.yaw),
+      pitch: numeric(camera.pitch, '俯仰角', viewLimits.pitch),
+      zoom: numeric(camera.zoom, '缩放', viewLimits.zoom),
+      relief: numeric(camera.relief, '地形起伏', viewLimits.relief),
+      rings: camera.rings,
+      ringTilt: numeric(camera.ringTilt, '星环倾角', viewLimits.ringTilt),
+    }
+  }
   if (typeof input.dither !== 'boolean') throw new Error('像素抖动必须是布尔值。')
   if (!Array.isArray(input.light) || input.light.length !== 2) throw new Error('光照位置需要两个坐标。')
 
@@ -92,12 +108,13 @@ function validateSettingsPayload(
     seconds,
     settings: {
       seed: numeric(input.seed, '种子', limits.seed),
-      pixels: numeric(input.pixels, '像素分辨率', limits.pixels),
+      pixels: numeric(input.pixels, '像素分辨率', model ? modelPixels : limits.pixels),
       speed: numeric(input.speed, '播放速度', limits.speed),
       rotation: numeric(input.rotation, '旋转角度', limits.rotation),
       light: [numeric(input.light[0], '光照横坐标', lightRange), numeric(input.light[1], '光照纵坐标', lightRange)],
       dither: input.dither,
       layers,
+      ...(view && { view }),
     },
   }
 }
@@ -105,6 +122,7 @@ function validateSettingsPayload(
 /** 兼容按单份默认状态校验第 1 版 NoAtmosphere 配方的入口。 */
 export function decodeRecipe(text: string, defaults: Settings, expectedPreset: string = defaultPreset): { settings: Settings; seconds: number } {
   const recipe = parseJsonEnvelope(text)
+  if (recipe.version !== 1) throw new Error('此入口仅支持第 1 版配方。')
   if (recipe.preset !== expectedPreset) {
     throw new Error(expectedPreset === defaultPreset ? '此配方不属于无大气层行星。' : `此配方不属于 ${expectedPreset}。`)
   }
@@ -141,6 +159,8 @@ export function decodePresetRecipe(
     colorCount: layer.defaultColors.length,
     params: layer.params,
   }))
-  const { settings, seconds } = validateSettingsPayload(recipe.settings, recipe.seconds, layerSpecs)
+  const model = recipe.version === 2
+  if (model && !target.model) throw new Error('此预设不支持三维视图。')
+  const { settings, seconds } = validateSettingsPayload(recipe.settings, recipe.seconds, layerSpecs, model)
   return { presetId: target.id, settings, seconds }
 }

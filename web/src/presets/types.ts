@@ -1,4 +1,5 @@
 import type { Layer } from '../../build/godot.ts'
+import type { ModelPipeline } from '../stage.ts'
 import type { Settings } from '../state.ts'
 
 export type NumericRange = {
@@ -33,6 +34,7 @@ export type PresetSchema = {
   id: string
   title: string
   subtitle: string
+  model?: ModelPipeline
   /** 动画无缝循环周期（秒） */
   cycleSeconds: number
   /** 默认全局设置（不含 layers，layers 由 schema 自动汇总） */
@@ -56,8 +58,9 @@ export type PresetSchema = {
 }
 
 export function previewModeFor(preset: PresetSchema, settings: Settings): PreviewMode {
-  if (preset.previewMode) return preset.previewMode(settings)
-  return Object.values(settings.layers).some(layer => layer.visible) ? 'animated' : 'empty'
+  const mode = preset.previewMode?.(settings) ??
+    (Object.values(settings.layers).some(layer => layer.visible) ? 'animated' : 'empty')
+  return mode === 'empty' && settings.view?.rings ? 'static' : mode
 }
 
 export type TimeFrame = {
@@ -100,10 +103,10 @@ export type MultiPassPipeline = {
   passes: readonly RenderPassSpec[]
 }
 
-export type RenderPipeline = LayerStackPipeline | MultiPassPipeline
+export type RenderPipeline = LayerStackPipeline | MultiPassPipeline | ModelPipeline
 
 export type PresetDefinition = PresetSchema & {
-  pipeline: RenderPipeline
+  pipeline: LayerStackPipeline | MultiPassPipeline
 }
 
 /** 在挂载前校验多通道管线拓扑，确保离屏纹理命名合法、无冲突且最终输出到主画布。 */
